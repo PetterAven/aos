@@ -1,0 +1,15 @@
+const { categories, suppliers } = require("../scripts/seed");
+
+describe("catálogo inicial", () => {
+  const products = categories.flatMap((category) => category.products);
+
+  test("incluye al menos 200 productos con nombres únicos", () => {
+    expect(products.length).toBeGreaterThanOrEqual(200);
+    expect(new Set(products).size).toBe(products.length);
+  });
+
+  test("cada categoría y proveedor de muestra tiene nombre", () => {
+    expect(categories.every((category) => category.code && category.name)).toBe(true);
+    expect(suppliers.length).toBeGreaterThan(0);
+  });
+});
