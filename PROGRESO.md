@@ -7,14 +7,14 @@ Modo autónomo autorizado: avanzar F1–F6 sin esperar confirmación. Se actuali
 - [x] Paso 0: requisitos en `AGENTS.md`, progreso creado y Git inicializado.
 - [x] F1: esquema SQL, seed de 200 productos y backend-productos.
 - [x] F2: backend-ventas, usuarios/roles, ventas compensatorias, reportes y APIs externas.
-- [x] F3: asistente Gemini y agente predictivo.
-- [x] F4: cliente web React/Vite.
-- [x] F5: cliente móvil Expo/React Native.
-- [x] F6: pruebas, documentación y archivos de despliegue preparados.
+- [ ] F3: asistente Gemini y agente predictivo.
+- [ ] F4: cliente web React/Vite.
+- [ ] F5: cliente móvil Expo/React Native.
+- [ ] F6: pruebas, documentación y archivos de despliegue preparados.
 
 ## Validación observada
 
-- Backend FastAPI: `python -m pytest -q` — **9 passed** (Python 3.13.5).
+- Backend FastAPI F2: `python -m pytest -q` — **8 passed** (Python 3.13.5). (La ruta IA se incorpora en F3.)
 - Backend-productos: `node --check` en archivos `.js` — pasó. Jest no ejecutado.
 - FastAPI: `python -m compileall -q app tests` — pasó.
 - Web: tests Vitest y build no ejecutados; no hay `node_modules`. El intento de `node --check` sobre JSX no aplica porque Node no reconoce `.jsx`.
@@ -34,11 +34,11 @@ Modo autónomo autorizado: avanzar F1–F6 sin esperar confirmación. Se actuali
 | Paso 0 | Completado | `AGENTS.md`, `PROGRESO.md` y repositorio Git inicializado. |
 | F1 | Implementada | Backend de productos y esquema listos; validación Jest pendiente por dependencias npm no instaladas. |
 | F2 | Implementada | Flujo de stock con compensación, usuarios, reportes y APIs; 9 pruebas FastAPI pasan. |
-| F3 | Implementada | Endpoints de Gemini y pronóstico preparados; requieren `GEMINI_API_KEY` y ventas configuradas para ejecución real. |
-| F4 | Implementada | Web lista; Vitest/build pendientes de instalación de dependencias. |
-| F5 | Implementada | Cliente Expo listo; typecheck pendiente de instalación de dependencias. |
-| F6 | Implementada | Documentación y deploy manifests incluidos; infraestructura externa sin desplegar. |
+| F3 | Pendiente de commit | Agente Gemini y pronóstico ya escritos localmente; se incorporan a continuación. |
+| F4 | Pendiente de commit | Cliente web ya escrito localmente; Vitest/build requieren dependencias npm. |
+| F5 | Pendiente de commit | Cliente Expo ya escrito localmente; typecheck requiere dependencias npm. |
+| F6 | Pendiente de commit | Documentación y manifests ya escritos localmente; infraestructura externa sin desplegar. |
 
 ## Evidencia de commits
 
-Se registrarán los seis commits aquí al crearlos.
+F1: `114e8ec feat(products): implement atomic inventory service`
