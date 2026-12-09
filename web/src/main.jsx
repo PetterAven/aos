@@ -1,0 +1,313 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { canCreateSales, canManageProducts, canSeeReports, formatCurrency } from "./lib/access";
+import "./style.css";
+
+const PRODUCTS_API = import.meta.env.VITE_PRODUCTS_API_URL || "http://localhost:3001";
+const SALES_API = import.meta.env.VITE_SALES_API_URL || "http://localhost:8000";
+
+async function api(base, path, token, options = {}) {
+  const response = await fetch(`${base}${path}`, {
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers
+    }
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || body.error || `Error HTTP ${response.status}`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function Logo() {
+  const [visible, setVisible] = useState(true);
+  return visible ? <img className="brand-logo" src="/assets/logo.png" alt="Omnimex" onError={() => setVisible(false)} /> : <span className="brand-mark">O</span>;
+}
+
+function Login({ onLogin, busy, error }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  return (
+    <main className="login-shell">
+      <section className="login-card">
+        <Logo />
+        <p className="eyebrow">GESTIÓN COMERCIAL</p>
+        <h1>Bienvenido a Omnimex</h1>
+        <p className="muted">Inicia sesión con tu cuenta de vendedor, consultor o administrador.</p>
+        <form onSubmit={(event) => { event.preventDefault(); onLogin(email, password); }}>
+          <label>Correo electrónico<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+          <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+          {error && <p className="notice error">{error}</p>}
+          <button className="primary full" disabled={busy}>{busy ? "Validando..." : "Entrar"}</button>
+        </form>
+        <small>Autenticación segura con JWT</small>
+      </section>
+    </main>
+  );
+}
+
+function App() {
+  const [session, setSession] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("omnimex-session") || "null"); } catch { return null; }
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [cart, setCart] = useState({});
+  const [message, setMessage] = useState("");
+  const [chatText, setChatText] = useState("");
+  const [chatAnswer, setChatAnswer] = useState("");
+  const [forecast, setForecast] = useState([]);
+  const [sales, setSales] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [newUser, setNewUser] = useState({ nombre: "", email: "", password: "", role: "Vendedor" });
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [reportFilters, setReportFilters] = useState({ desde: "", hasta: "", vendedor_id: "", categoria_id: "", producto_id: "" });
+  const [weather, setWeather] = useState(null);
+  const [rates, setRates] = useState(null);
+  const [currency, setCurrency] = useState("MXN");
+  const [coords, setCoords] = useState({ latitude: "", longitude: "" });
+  const [query, setQuery] = useState("");
+  const [form, setForm] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
+  const role = session?.user?.role;
+  const token = session?.access_token;
+  const total = useMemo(() => Object.entries(cart).reduce((sum, [id, quantity]) => {
+    const product = products.find((item) => item.id === id);
+    return sum + (Number(product?.precio || 0) * quantity);
+  }, 0), [cart, products]);
+  function displayCurrency(amount) {
+    const multiplier = currency === "MXN" ? 1 : Number(rates?.rates?.[currency]);
+    if (!Number.isFinite(multiplier)) return "Tipo de cambio sin datos";
+    return formatCurrency(Number(amount) * multiplier, currency);
+  }
+
+  async function login(email, password) {
+    setBusy(true); setError("");
+    try {
+      const result = await api(SALES_API, "/api/auth/login", null, { method: "POST", body: JSON.stringify({ email, password }) });
+      setSession(result); localStorage.setItem("omnimex-session", JSON.stringify(result));
+    } catch (issue) { setError(issue.message); }
+    finally { setBusy(false); }
+  }
+
+  async function refreshProducts() {
+    if (!token) return;
+    setLoading(true); setError("");
+    try {
+      const params = new URLSearchParams({ limit: "100" });
+      if (query.trim()) params.set("search", query.trim());
+      const [catalog, categoryList, supplierList] = await Promise.all([
+        api(PRODUCTS_API, `/api/products?${params}`, token),
+        api(PRODUCTS_API, "/api/products/meta/categories", token),
+        api(PRODUCTS_API, "/api/products/meta/suppliers", token)
+      ]);
+      setProducts(catalog.data); setCategories(categoryList.data); setSuppliers(supplierList.data);
+    } catch (issue) { setError(issue.message); }
+    finally { setLoading(false); }
+  }
+
+  async function loadUsers() {
+    try {
+      const result = await api(SALES_API, "/api/users", token);
+      setUsers(result.data);
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function loadSales() {
+    try {
+      const result = await api(SALES_API, "/api/sales?limit=100", token);
+      setSales(result.data);
+    } catch (issue) { setError(issue.message); }
+  }
+
+  useEffect(() => {
+    if (!token) return;
+    refreshProducts();
+    loadSales();
+    if (role === "Administrador") loadUsers();
+  }, [token, role]);
+
+  async function createProduct(event) {
+    event.preventDefault(); setMessage(""); setError("");
+    try {
+      await api(PRODUCTS_API, "/api/products", token, {
+        method: "POST",
+        body: JSON.stringify({ ...form, precio: Number(form.precio), stock: Number(form.stock) })
+      });
+      setForm({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
+      setMessage("Producto creado."); await refreshProducts();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function saveProduct(product) {
+    setError(""); setMessage("");
+    try {
+      const { id, nombre, sku, precio, stock, categoria_id, proveedor_id } = product;
+      await api(PRODUCTS_API, `/api/products/${id}`, token, {
+        method: "PATCH",
+        body: JSON.stringify({ nombre, sku, precio: Number(precio), stock: Number(stock), categoria_id, proveedor_id })
+      });
+      setEditingProduct(null); setMessage("Producto actualizado."); await refreshProducts();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function deleteProduct(product) {
+    if (!window.confirm(`¿Eliminar ${product.nombre}?`)) return;
+    try {
+      await api(PRODUCTS_API, `/api/products/${product.id}`, token, { method: "DELETE" });
+      setMessage("Producto eliminado."); await refreshProducts();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function createUser(event) {
+    event.preventDefault(); setError(""); setMessage("");
+    try {
+      await api(SALES_API, "/api/users", token, { method: "POST", body: JSON.stringify(newUser) });
+      setNewUser({ nombre: "", email: "", password: "", role: "Vendedor" });
+      setMessage("Usuario creado."); await loadUsers();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function changeUserRole(user, nextRole) {
+    try {
+      await api(SALES_API, `/api/users/${user.id}`, token, { method: "PATCH", body: JSON.stringify({ role: nextRole }) });
+      setMessage("Rol actualizado."); await loadUsers();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function deleteUser(user) {
+    if (!window.confirm(`¿Eliminar al usuario ${user.email}?`)) return;
+    try {
+      await api(SALES_API, `/api/users/${user.id}`, token, { method: "DELETE" });
+      setMessage("Usuario eliminado."); await loadUsers();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function submitSale() {
+    const items = Object.entries(cart).map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
+    if (!items.length) return;
+    setMessage(""); setError("");
+    try {
+      await api(SALES_API, "/api/sales", token, { method: "POST", body: JSON.stringify({ items }) });
+      setCart({}); setMessage("Venta registrada y stock actualizado de forma atómica."); await refreshProducts();
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function loadForecast() {
+    setMessage(""); setError("");
+    try {
+      const result = await api(SALES_API, "/api/ai/replenishment", token);
+      setForecast(result.data);
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function askAssistant(event) {
+    event.preventDefault(); setChatAnswer(""); setError("");
+    try {
+      const result = await api(SALES_API, "/api/ai/assistant", token, { method: "POST", body: JSON.stringify({ message: chatText }) });
+      setChatAnswer(result.answer);
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function loadExchange() {
+    setError("");
+    try { setRates(await api(SALES_API, "/api/external/exchange?amount=1&base=MXN", token)); }
+    catch (issue) { setError(issue.message); }
+  }
+
+  async function loadWeather(event) {
+    event.preventDefault(); setError("");
+    try {
+      setWeather(await api(SALES_API, `/api/external/weather?latitude=${encodeURIComponent(coords.latitude)}&longitude=${encodeURIComponent(coords.longitude)}`, token));
+    } catch (issue) { setError(issue.message); }
+  }
+
+  async function downloadReport(format, tipo = "sales") {
+    setError("");
+    try {
+      const params = new URLSearchParams({ tipo });
+      Object.entries(reportFilters).forEach(([key, value]) => { if (value) params.set(key, value); });
+      const response = await fetch(`${SALES_API}/api/reports/overview.${format}?${params}`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!response.ok) throw new Error("No se pudo generar el reporte.");
+      const objectUrl = URL.createObjectURL(await response.blob());
+      const anchor = document.createElement("a"); anchor.href = objectUrl; anchor.download = `omnimex-${tipo}.${format}`; anchor.click();
+      URL.revokeObjectURL(objectUrl);
+    } catch (issue) { setError(issue.message); }
+  }
+
+  if (!session) return <Login onLogin={login} busy={busy} error={error} />;
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand"><Logo /><div><strong>Omnimex</strong><span>Control de ventas e inventario</span></div></div>
+        <div className="profile"><span className="role-pill">{role}</span><button className="secondary" onClick={() => { localStorage.removeItem("omnimex-session"); setSession(null); }}>Cerrar sesión</button></div>
+      </header>
+      <main className="dashboard">
+        <div className="welcome"><div><p className="eyebrow">PANEL DE CONTROL</p><h1>Hola, {session.user?.nombre || session.user?.email}</h1><p className="muted">Inventario y ventas de Omnimex en un solo lugar.</p></div><div className="header-tools"><label className="currency-picker">Moneda<select value={currency} onChange={(event) => { setCurrency(event.target.value); if (!rates) loadExchange(); }}><option>MXN</option><option>USD</option><option>EUR</option></select></label><div className="stat"><span>Productos visibles</span><strong>{products.length}</strong></div></div></div>
+        {(error || message) && <p className={`notice ${error ? "error" : "success"}`}>{error || message}</p>}
+        <section className="panel">
+          <div className="section-heading"><div><p className="eyebrow">CATÁLOGO</p><h2>Productos</h2></div><button className="secondary" onClick={refreshProducts}>{loading ? "Cargando..." : "Actualizar"}</button></div>
+          <div className="search-row"><input placeholder="Buscar por nombre o SKU" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === "Enter" && refreshProducts()} /><button className="secondary" onClick={refreshProducts}>Buscar</button></div>
+          <div className="table-scroll"><table><thead><tr><th>Producto</th><th>SKU</th><th>Categoría</th><th>Precio</th><th>Stock</th>{canCreateSales(role) && <th>Venta</th>}{canManageProducts(role) && <th>Acciones</th>}</tr></thead><tbody>
+            {products.map((product) => <tr key={product.id}>
+              <td>{editingProduct?.id === product.id ? <input value={editingProduct.nombre} onChange={(e) => setEditingProduct({ ...editingProduct, nombre: e.target.value })} /> : product.nombre}</td>
+              <td>{editingProduct?.id === product.id ? <input value={editingProduct.sku} onChange={(e) => setEditingProduct({ ...editingProduct, sku: e.target.value })} /> : product.sku}</td>
+              <td>{editingProduct?.id === product.id ? <select value={editingProduct.categoria_id} onChange={(e) => setEditingProduct({ ...editingProduct, categoria_id: e.target.value })}>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select> : product.categoria}</td>
+              <td>{editingProduct?.id === product.id ? <input type="number" min="0" step="0.01" value={editingProduct.precio} onChange={(e) => setEditingProduct({ ...editingProduct, precio: e.target.value })} /> : displayCurrency(product.precio)}</td>
+              <td>{editingProduct?.id === product.id ? <input type="number" min="0" value={editingProduct.stock} onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })} /> : <span className={product.stock < 10 ? "stock low" : "stock"}>{product.stock}</span>}</td>
+              {canCreateSales(role) && <td><input aria-label={`Cantidad ${product.nombre}`} className="qty-input" type="number" min="0" max={product.stock} value={cart[product.id] || ""} onChange={(event) => setCart({ ...cart, [product.id]: Math.max(0, Number(event.target.value) || 0) })} /></td>}
+              {canManageProducts(role) && <td>{editingProduct?.id === product.id
+                ? <div className="table-actions"><select aria-label="Proveedor" value={editingProduct.proveedor_id} onChange={(e) => setEditingProduct({ ...editingProduct, proveedor_id: e.target.value })}>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><button className="secondary" onClick={() => saveProduct(editingProduct)}>Guardar</button><button className="secondary" onClick={() => setEditingProduct(null)}>Cancelar</button></div>
+                : <div className="table-actions"><button className="secondary" onClick={() => setEditingProduct({ ...product })}>Editar</button><button className="danger" onClick={() => deleteProduct(product)}>Eliminar</button></div>}</td>}
+            </tr>)}
+            {!products.length && <tr><td colSpan="7" className="muted">No hay productos para mostrar.</td></tr>}
+          </tbody></table></div>
+          {canManageProducts(role) && <details className="form-disclosure"><summary>Agregar producto</summary><form className="product-form" onSubmit={createProduct}>
+            <input placeholder="Nombre" required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
+            <input placeholder="SKU único" required value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+            <input placeholder="Precio" type="number" min="0" step="0.01" required value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} />
+            <input placeholder="Stock" type="number" min="0" required value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
+            <select required value={form.categoria_id} onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}><option value="">Categoría</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
+            <select required value={form.proveedor_id} onChange={(e) => setForm({ ...form, proveedor_id: e.target.value })}><option value="">Proveedor</option>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
+            <button className="primary">Guardar producto</button>
+          </form></details>}
+          {canCreateSales(role) && <div className="cart-bar"><span>Total estimado <strong>{displayCurrency(total)}</strong></span><button className="primary" disabled={!total} onClick={submitSale}>Registrar venta</button></div>}
+        </section>
+        <div className="grid-two">
+          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div><button className="secondary" onClick={loadExchange}>Consultar</button></div>
+            {rates && <div className="rates">{Object.entries(rates.rates).map(([rateCurrency, value]) => <div key={rateCurrency}><span>1 MXN a {rateCurrency}</span><strong>{rateCurrency === "MXN" ? "1.00" : Number(value).toFixed(4)}</strong></div>)}</div>}
+          </section>
+          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Clima</h2></div></div>
+            <form className="weather-form" onSubmit={loadWeather}><input aria-label="Latitud" placeholder="Latitud" type="number" step="any" value={coords.latitude} onChange={(e) => setCoords({ ...coords, latitude: e.target.value })} required /><input aria-label="Longitud" placeholder="Longitud" type="number" step="any" value={coords.longitude} onChange={(e) => setCoords({ ...coords, longitude: e.target.value })} required /><button className="secondary">Consultar</button></form>
+            {weather?.current && <p className="weather-reading">{weather.current.temperature_2m}° {weather.current_units?.temperature_2m} · humedad {weather.current.relative_humidity_2m}%</p>}
+          </section>
+        </div>
+        {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">GEMINI FLASH</p><h2>Asistente de ventas</h2></div></div>
+          <form className="search-row" onSubmit={askAssistant}><input placeholder="Ej. ¿Qué puedo vender con el café?" value={chatText} onChange={(e) => setChatText(e.target.value)} required /><button className="primary">Preguntar</button></form>{chatAnswer && <p className="assistant-answer">{chatAnswer}</p>}
+        </section>}
+        {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">AGENTE PREDICTIVO</p><h2>Reabasto recomendado</h2></div><button className="secondary" onClick={loadForecast}>Analizar demanda</button></div>
+          <div className="forecast-list">{forecast.map((item) => <div className="forecast-row" key={item.producto_id}><div><strong>{item.nombre}</strong><span>{item.unidades_vendidas} unidades en 30 días · {item.dias_hasta_agotarse ?? "—"} días de stock</span></div><div className="bar-track"><span style={{ width: `${Math.min(100, 100 / Math.max(1, item.dias_hasta_agotarse || 1))}%` }} /></div><em>{item.recomendacion}</em></div>)}{!forecast.length && <p className="muted">Ejecuta el análisis para ver riesgo de agotamiento.</p>}</div>
+        </section>}
+        <section className="panel"><div className="section-heading"><div><p className="eyebrow">HISTORIAL</p><h2>Ventas recientes</h2></div><button className="secondary" onClick={loadSales}>Actualizar</button></div>
+          <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Vendedor</th><th>Artículos</th><th>Total</th><th>Estado</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{new Date(sale.fecha).toLocaleString("es-MX")}</td><td>{sale.vendedor_id}</td><td>{sale.items.map((item) => `${item.nombre} × ${item.cantidad}`).join(", ")}</td><td>{displayCurrency(sale.total)}</td><td>{sale.estado}</td></tr>)}{!sales.length && <tr><td colSpan="5" className="muted">Aún no hay ventas.</td></tr>}</tbody></table></div>
+        </section>
+        {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ADMINISTRACIÓN</p><h2>Usuarios y roles</h2></div></div>
+          <form className="product-form" onSubmit={createUser}><input placeholder="Nombre" required value={newUser.nombre} onChange={(e) => setNewUser({ ...newUser, nombre: e.target.value })} /><input type="email" placeholder="Correo" required value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /><input type="password" placeholder="Contraseña (mín. 10)" minLength="10" required value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /><select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}><option value="Administrador">Administrador</option><option value="Vendedor">Vendedor</option><option value="Consultor">Consultor</option></select><button className="primary">Crear usuario</button></form>
+          <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Acción</th></tr></thead><tbody>{users.map((item) => <tr key={item.id}><td>{item.nombre}</td><td>{item.email}</td><td><select value={item.role} onChange={(e) => changeUserRole(item, e.target.value)}><option>Administrador</option><option>Vendedor</option><option>Consultor</option></select></td><td><button className="danger" onClick={() => deleteUser(item)}>Eliminar</button></td></tr>)}</tbody></table></div>
+        </section>}
+        {canSeeReports(role) && <section className="panel"><div><p className="eyebrow">CONSULTAS AVANZADAS</p><h2>Reportes</h2></div>
+          <div className="report-filters"><input aria-label="Desde" type="datetime-local" value={reportFilters.desde} onChange={(e) => setReportFilters({ ...reportFilters, desde: e.target.value })} /><input aria-label="Hasta" type="datetime-local" value={reportFilters.hasta} onChange={(e) => setReportFilters({ ...reportFilters, hasta: e.target.value })} /><input placeholder="ID vendedor" value={reportFilters.vendedor_id} onChange={(e) => setReportFilters({ ...reportFilters, vendedor_id: e.target.value })} /><select value={reportFilters.categoria_id} onChange={(e) => setReportFilters({ ...reportFilters, categoria_id: e.target.value })}><option value="">Todas las categorías</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><input placeholder="ID producto" value={reportFilters.producto_id} onChange={(e) => setReportFilters({ ...reportFilters, producto_id: e.target.value })} /></div>
+          <div className="report-actions">{["sales", "inventory", "top-products", "sales-by-vendor"].map((kind) => <div key={kind}><span>{kind === "sales" ? "Ventas por periodo" : kind === "inventory" ? "Stock bajo" : kind === "top-products" ? "Top productos" : "Ventas por vendedor"}</span><button className="secondary" onClick={() => downloadReport("pdf", kind)}>PDF</button><button className="secondary" onClick={() => downloadReport("xlsx", kind)}>Excel</button></div>)}</div>
+        </section>}
+      </main>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")).render(<React.StrictMode><App /></React.StrictMode>);

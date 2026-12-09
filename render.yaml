@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: omnimex-backend-productos
+    runtime: docker
+    dockerfilePath: ./backend-productos/Dockerfile
+    dockerContext: ./backend-productos
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: PGSSLMODE
+        value: require
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_ISSUER
+        value: omnimex
+      - key: CORS_ORIGINS
+        sync: false
+      - key: AUTH_USERS_JSON
+        sync: false
+      - key: AUTH_SERVICE_URL
+        sync: false

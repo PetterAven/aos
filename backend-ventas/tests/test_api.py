@@ -25,6 +25,16 @@ def test_login_rejects_malformed_email():
     assert response.status_code == 422
 
 
+def test_consultant_cannot_access_admin_only_forecast():
+    client = TestClient(create_app(settings=TEST_SETTINGS))
+    token = create_access_token("507f1f77bcf86cd799439011", "Consultor", TEST_SETTINGS)
+    response = client.get(
+        "/api/ai/replenishment",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 403
+
+
 def test_sale_rejects_non_positive_quantity():
     app = create_app(settings=TEST_SETTINGS)
     app.state.user_repository = object()

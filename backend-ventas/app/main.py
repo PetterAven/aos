@@ -9,7 +9,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from app.products_client import ProductsClient
 from app.repositories import RoleRepository, SaleRepository, UserRepository
-from app.routes import auth, external, reports, sales, users
+from app.routes import auth, external, forecast, reports, sales, users
 from app.settings import Settings
 
 logging.basicConfig(level=logging.INFO)
@@ -79,6 +79,7 @@ def create_app(settings: Settings | None = None, database=None, products_client=
     app.include_router(sales.router, prefix="/api/sales", tags=["sales"])
     app.include_router(reports.router, prefix="/api/reports", tags=["reports"])
     app.include_router(external.router, prefix="/api/external", tags=["external"])
+    app.include_router(forecast.router, prefix="/api/ai", tags=["ai"])
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, error: Exception):
         logger.exception("Error no controlado en %s %s", request.method, request.url.path)
