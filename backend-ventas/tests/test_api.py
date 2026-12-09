@@ -10,11 +10,34 @@ from app.settings import Settings
 TEST_SETTINGS = Settings(jwt_secret="test-secret-with-more-than-thirty-two-characters")
 
 
-def test_health_endpoint_is_available_without_database():
+def test_health_endpoint_reports_missing_database():
     client = TestClient(create_app(settings=TEST_SETTINGS))
     response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["database"] == "unavailable"
+
+
+def test_health_endpoint_pings_mongodb():
+    class HealthyDatabase:
+        async def command(self, operation):
+            assert operation == "ping"
+            return {"ok": 1}
+
+    client = TestClient(create_app(settings=TEST_SETTINGS, database=HealthyDatabase()))
+    response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["service"] == "backend-ventas"
+    assert response.json()["database"] == "ok"
+
+
+def test_health_endpoint_reports_mongodb_failure():
+    class UnavailableDatabase:
+        async def command(self, operation):
+            raise RuntimeError("offline")
+
+    client = TestClient(create_app(settings=TEST_SETTINGS, database=UnavailableDatabase()))
+    response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["database"] == "unavailable"
 
 
 def test_login_rejects_malformed_email():
@@ -70,12 +93,17 @@ class FakeSales:
 
 
 class FakeProducts:
-    def __init__(self, fail_decrement=False):
+    def __init__(self, fail_decrement=False, missing_product=False):
         self.fail_decrement = fail_decrement
+        self.missing_product = missing_product
         self.decremented = []
         self.compensated = []
 
     async def get_product(self, product_id, user_token):
+        if self.missing_product:
+            request = httpx.Request("GET", "http://products/api/products/" + product_id)
+            response = httpx.Response(404, request=request)
+            raise httpx.HTTPStatusError("not found", request=request, response=response)
         return {"id": product_id, "nombre": "Arroz 1 kg", "precio": 29.99}
 
     async def decrement_stock(self, items):
@@ -133,6 +161,21 @@ def test_sale_refuses_insufficient_stock_without_persisting():
     assert response.status_code == 409
     assert sales.document is None
     assert products.compensated == []
+
+
+def test_sale_rejects_nonexistent_product_without_discount_or_persisting():
+    app = create_app(settings=TEST_SETTINGS)
+    products = FakeProducts(missing_product=True)
+    sales = FakeSales()
+    response = sale_request(
+        app,
+        [{"producto_id": "00000000-0000-4000-8000-000000000001", "cantidad": 1}],
+        products,
+        sales,
+    )
+    assert response.status_code == 404
+    assert products.decremented == []
+    assert sales.document is None
 
 
 def test_sale_compensates_stock_when_mongo_insert_fails():

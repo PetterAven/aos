@@ -31,3 +31,7 @@
 ## IA conversacional — Gemini API
 
 El asistente consume `https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`. La clave se recibe de `GEMINI_API_KEY`, nunca desde el cliente. Límite de salida: 300 tokens; timeout: 12 s. Consulte [agente-ia.md](./agente-ia.md) para el contexto y manejo de errores.
+
+## Verificación observada
+
+El 2026-12-09 se consultaron directamente los endpoints públicos: Frankfurter respondió con fecha/tasas para MXN → USD/EUR y Open-Meteo devolvió temperatura, humedad, código de clima y velocidad del viento. Esto confirma que los proveedores respondían desde el entorno de verificación, pero no equivale a una prueba autenticada de los endpoints FastAPI/web/móvil. Esa prueba de integración queda pendiente de MongoDB/JWT locales. Gemini no se probó porque no hay `GEMINI_API_KEY` configurada.

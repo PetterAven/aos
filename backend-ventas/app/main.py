@@ -72,7 +72,21 @@ def create_app(settings: Settings | None = None, database=None, products_client=
 
     @app.get("/health", tags=["health"])
     async def health():
-        return {"status": "ok", "service": "backend-ventas"}
+        database = app.state.database
+        if database is None:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "error", "service": "backend-ventas", "database": "unavailable"},
+            )
+        try:
+            await database.command("ping")
+        except Exception:
+            logger.exception("Health check de MongoDB falló.")
+            return JSONResponse(
+                status_code=503,
+                content={"status": "error", "service": "backend-ventas", "database": "unavailable"},
+            )
+        return {"status": "ok", "service": "backend-ventas", "database": "ok"}
 
     app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
     app.include_router(users.router, prefix="/api/users", tags=["users"])

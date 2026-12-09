@@ -17,3 +17,7 @@
 - Salida: producto, unidades vendidas observadas, demanda diaria prevista, días de stock y sugerencia cuantificada de reabasto.
 - Vista: dashboard web/móvil con indicador de riesgo y recomendación; la decisión final de compra sigue siendo humana.
 - Valor: alerta de riesgo de agotamiento antes de que un producto popular se quede sin existencias.
+
+## Estado de verificación
+
+La lógica y validaciones están implementadas; el endpoint predictivo depende de datos de ventas MongoDB e inventario del servicio de productos. No se verificó contra datos reales en esta revisión porque no hay conexiones configuradas. La llamada de Gemini requiere `GEMINI_API_KEY`; sin ella el backend devuelve HTTP 503 explícito.

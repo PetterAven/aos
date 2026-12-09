@@ -3,10 +3,11 @@ import { createRoot } from "react-dom/client";
 import { canCreateSales, canManageProducts, canSeeReports, formatCurrency } from "./lib/access";
 import "./style.css";
 
-const PRODUCTS_API = import.meta.env.VITE_PRODUCTS_API_URL || "http://localhost:3001";
-const SALES_API = import.meta.env.VITE_SALES_API_URL || "http://localhost:8000";
+const PRODUCTS_API = import.meta.env.VITE_PRODUCTS_API_URL || "";
+const SALES_API = import.meta.env.VITE_SALES_API_URL || "";
 
 async function api(base, path, token, options = {}) {
+  if (!base) throw new Error("Configura la URL del backend en las variables VITE_*.");
   const response = await fetch(`${base}${path}`, {
     ...options,
     headers: {
@@ -20,6 +21,19 @@ async function api(base, path, token, options = {}) {
     throw new Error(body.detail || body.error || `Error HTTP ${response.status}`);
   }
   return response.status === 204 ? null : response.json();
+}
+
+async function listAllProducts(token, search) {
+  const products = [];
+  let offset = 0;
+  while (true) {
+    const params = new URLSearchParams({ limit: "100", offset: String(offset) });
+    if (search) params.set("search", search);
+    const page = await api(PRODUCTS_API, `/api/products?${params}`, token);
+    products.push(...page.data);
+    if (page.data.length < 100) return products;
+    offset += page.data.length;
+  }
 }
 
 function Logo() {
@@ -100,14 +114,12 @@ function App() {
     if (!token) return;
     setLoading(true); setError("");
     try {
-      const params = new URLSearchParams({ limit: "100" });
-      if (query.trim()) params.set("search", query.trim());
       const [catalog, categoryList, supplierList] = await Promise.all([
-        api(PRODUCTS_API, `/api/products?${params}`, token),
+        listAllProducts(token, query.trim()),
         api(PRODUCTS_API, "/api/products/meta/categories", token),
         api(PRODUCTS_API, "/api/products/meta/suppliers", token)
       ]);
-      setProducts(catalog.data); setCategories(categoryList.data); setSuppliers(supplierList.data);
+      setProducts(catalog); setCategories(categoryList.data); setSuppliers(supplierList.data);
     } catch (issue) { setError(issue.message); }
     finally { setLoading(false); }
   }

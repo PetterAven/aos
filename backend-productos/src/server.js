@@ -51,7 +51,8 @@ const app = createApp({
   authService,
   jwtSecret: process.env.JWT_SECRET,
   jwtIssuer: process.env.JWT_ISSUER || "omnimex",
-  corsOrigins: (process.env.CORS_ORIGINS || "").split(",").map((origin) => origin.trim()).filter(Boolean)
+  corsOrigins: (process.env.CORS_ORIGINS || "").split(",").map((origin) => origin.trim()).filter(Boolean),
+  healthCheck: () => pool.query("SELECT 1")
 });
 
 const port = Number(process.env.PORT) || 3001;

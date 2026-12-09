@@ -12,11 +12,11 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import * as FileSystem from "expo-file-system/legacy";
+import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
-const PRODUCTS_API = process.env.EXPO_PUBLIC_PRODUCTS_API_URL || "http://localhost:3001";
-const SALES_API = process.env.EXPO_PUBLIC_SALES_API_URL || "http://localhost:8000";
+const PRODUCTS_API = process.env.EXPO_PUBLIC_PRODUCTS_API_URL || "";
+const SALES_API = process.env.EXPO_PUBLIC_SALES_API_URL || "";
 type Role = "Administrador" | "Vendedor" | "Consultor";
 type User = { id: string; nombre: string; email: string; role: Role };
 type DashboardTab = "catalogo" | "ventas" | "reportes" | "admin";
@@ -24,7 +24,23 @@ type Product = { id: string; nombre: string; sku: string; precio: number; stock:
 type Sale = { id: string; fecha: string; total: number; vendedor_id: string; estado: string; items: { nombre: string; cantidad: number }[] };
 type Session = { access_token: string; user: User };
 
+async function listAllProducts(token: string): Promise<Product[]> {
+  const products: Product[] = [];
+  let offset = 0;
+  while (true) {
+    const page = await request<{ data: Product[] }>(
+      PRODUCTS_API,
+      `/api/products?limit=100&offset=${offset}`,
+      token,
+    );
+    products.push(...page.data);
+    if (page.data.length < 100) return products;
+    offset += page.data.length;
+  }
+}
+
 async function request<T>(base: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
+  if (!base) throw new Error("Configura la URL del backend en las variables EXPO_PUBLIC_*.");
   const response = await fetch(`${base}${path}`, {
     ...init,
     headers: {
@@ -104,10 +120,10 @@ export default function App() {
     setLoading(true); setError("");
     try {
       const [catalog, saleData] = await Promise.all([
-        request<{ data: Product[] }>(PRODUCTS_API, "/api/products?limit=100", token),
+        listAllProducts(token),
         request<{ data: Sale[] }>(SALES_API, "/api/sales?limit=100", token),
       ]);
-      setProducts(catalog.data); setSales(saleData.data);
+      setProducts(catalog); setSales(saleData.data);
       if (role === "Administrador") {
         const userData = await request<{ data: User[] }>(SALES_API, "/api/users", token);
         setUsers(userData.data);

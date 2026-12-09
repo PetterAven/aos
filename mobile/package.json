@@ -12,6 +12,7 @@
   "dependencies": {
     "base64-arraybuffer": "^1.0.2",
     "expo": "~52.0.20",
+    "expo-asset": "~11.0.5",
     "expo-file-system": "~18.0.12",
     "expo-sharing": "~13.0.1",
     "expo-status-bar": "~2.0.1",

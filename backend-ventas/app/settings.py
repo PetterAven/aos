@@ -21,7 +21,8 @@ class Settings:
         origins = tuple(
             value.strip()
             for value in os.getenv(
-                "CORS_ORIGINS", "http://localhost:5173,http://localhost:8081"
+                "CORS_ORIGINS",
+                "http://localhost:5173,http://localhost:8081,http://localhost:19006",
             ).split(",")
             if value.strip()
         )

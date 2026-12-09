@@ -5,7 +5,7 @@ const { createApp } = require("../src/app");
 const jwtSecret = "test-secret-with-more-than-thirty-two-characters";
 const jwtIssuer = "omnimex";
 
-function createTestApp({ role = "Administrador", productService = {} } = {}) {
+function createTestApp({ role = "Administrador", productService = {}, healthCheck } = {}) {
   const authService = {
     login: jest.fn(async () => ({ access_token: "mock-token", token_type: "Bearer", role }))
   };
@@ -21,7 +21,8 @@ function createTestApp({ role = "Administrador", productService = {} } = {}) {
     },
     authService,
     jwtSecret,
-    jwtIssuer
+    jwtIssuer,
+    healthCheck
   });
   const token = jwt.sign(
     { role },
@@ -32,6 +33,25 @@ function createTestApp({ role = "Administrador", productService = {} } = {}) {
 }
 
 describe("API de productos", () => {
+  test("health valida que PostgreSQL responda", async () => {
+    const healthCheck = jest.fn(async () => undefined);
+    const { app } = createTestApp({ healthCheck });
+    const response = await request(app).get("/health");
+    expect(response.status).toBe(200);
+    expect(response.body.database).toBe("ok");
+    expect(healthCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test("health devuelve 503 si PostgreSQL no responde", async () => {
+    const healthCheck = jest.fn(async () => { throw new Error("offline"); });
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const { app } = createTestApp({ healthCheck });
+    const response = await request(app).get("/health");
+    log.mockRestore();
+    expect(response.status).toBe(503);
+    expect(response.body.database).toBe("unavailable");
+  });
+
   test("inicia sesión y entrega un JWT", async () => {
     const { app, authService } = createTestApp();
     const response = await request(app)

@@ -10,7 +10,7 @@ const { createAuthRouter } = require("./routes/auth-routes");
 const { createProductRouter } = require("./routes/product-routes");
 const { swaggerDocument } = require("./openapi");
 
-function createApp({ productService, authService, jwtSecret, jwtIssuer, corsOrigins = [] }) {
+function createApp({ productService, authService, jwtSecret, jwtIssuer, corsOrigins = [], healthCheck }) {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
@@ -21,7 +21,18 @@ function createApp({ productService, authService, jwtSecret, jwtIssuer, corsOrig
     }
   }));
   app.use(express.json({ limit: "100kb" }));
-  app.get("/health", (req, res) => res.json({ status: "ok", service: "backend-productos" }));
+  app.get("/health", async (req, res) => {
+    if (!healthCheck) {
+      return res.status(503).json({ status: "error", service: "backend-productos", database: "unavailable" });
+    }
+    try {
+      await healthCheck();
+      return res.json({ status: "ok", service: "backend-productos", database: "ok" });
+    } catch (error) {
+      console.error("Health check de PostgreSQL falló:", error.message);
+      return res.status(503).json({ status: "error", service: "backend-productos", database: "unavailable" });
+    }
+  });
   app.use("/docs", (req, res, next) => {
     res.removeHeader("Content-Security-Policy");
     next();

@@ -1,5 +1,7 @@
 require("dotenv").config();
 const { Pool } = require("pg");
+const fs = require("fs");
+const path = require("path");
 
 const categories = [
   { code: "AB", name: "Abarrotes", products: ["Arroz extra de grano largo 1 kg", "Frijol negro 1 kg", "Frijol pinto 1 kg", "Azúcar estándar 1 kg", "Harina de trigo 1 kg", "Pasta de codito 200 g", "Espagueti 200 g", "Avena tradicional 500 g", "Lenteja 500 g", "Sal yodada 1 kg"] },
@@ -35,6 +37,10 @@ const suppliers = [
   "Suministros y Limpieza MX"
 ];
 
+function productSku(categoryCode, itemIndex) {
+  return `OMX-${categoryCode}-${String(itemIndex + 1).padStart(3, "0")}`;
+}
+
 async function seed() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL es obligatorio para cargar el seed.");
   const pool = new Pool({
@@ -43,6 +49,8 @@ async function seed() {
   });
   const client = await pool.connect();
   try {
+    const schema = fs.readFileSync(path.join(__dirname, "../../database/schema.sql"), "utf8");
+    await client.query(schema);
     await client.query("BEGIN");
     const categoryIds = new Map();
     for (const category of categories) {
@@ -68,7 +76,7 @@ async function seed() {
       for (let itemIndex = 0; itemIndex < category.products.length; itemIndex += 1) {
         index += 1;
         const name = category.products[itemIndex].replace(/\s{2,}/g, " ");
-        const sku = `OMX-${category.code}-${String(itemIndex + 1).padStart(3, "0")}`;
+        const sku = productSku(category.code, itemIndex);
         const price = (2.5 + ((index * 17.39) % 498)).toFixed(2);
         const stock = ((index * 29) % 150) + 1;
         await client.query(
@@ -100,4 +108,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { categories, suppliers };
+module.exports = { categories, suppliers, productSku };
