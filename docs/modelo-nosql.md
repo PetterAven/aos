@@ -34,7 +34,7 @@ erDiagram
 {
   "_id": "ObjectId",
   "nombre": "Vendedora de ejemplo",
-  "email": "vendedor@example.test",
+  "email": "vendedor@omnimex.com",
   "password_hash": "$2b$...",
   "role": "Vendedor",
   "created_at": "ISODate"

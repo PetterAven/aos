@@ -24,6 +24,7 @@
 | BV-HEALTH-02 | MongoDB responde ping | `GET /health`; fake responde `{ok:1}` | HTTP 200 y `database=ok` | Pytest pasa con fake async | Pasa |
 | BV-HEALTH-03 | MongoDB falla ping | `GET /health`; fake lanza error | HTTP 503 y `database=unavailable` | Pytest pasa; error queda registrado | Pasa |
 | BV-AUTH-01 | Validación de login | Email malformado | HTTP 422 | Pytest pasa | Pasa |
+| BV-AUTH-02 | Login real por rol | Administrador, Vendedor y Consultor con cuentas migradas | HTTP 200, rol esperado y JWT | POST real a `/api/auth/login` en `:8000`: 200 en los tres roles | Pasa |
 | BV-STOCK-01 | Rechazo de cantidad no positiva | Venta con cantidad 0 | HTTP 422; no consulta stock | Pytest pasa | Pasa |
 | BV-ROLE-01 | Rol para pronóstico | JWT Consultor a `/api/ai/replenishment` | HTTP 403 | Pytest pasa | Pasa |
 | BV-SALE-01 | Venta válida real | Vendedor de Mongo, Laptop existente, cantidad 1 | HTTP 201, Mongo persiste venta y stock baja exactamente 1 | E2E real: HTTP 201; stock 15→14; venta encontrada en Mongo | Pasa |
@@ -40,20 +41,23 @@
 | Comando | Resultado observado |
 |---|---|
 | `backend-productos: npm test -- --runInBand` | **3 suites, 13 pruebas pasaron** |
-| `backend-ventas: python -m pytest -q` | **16 pasaron**, 11 warnings de deprecación de dependencias |
+| `backend-ventas: python -m pytest -q` | **17 pasaron**, 11 warnings de deprecación de dependencias |
 | `backend-ventas: python -m compileall -q app tests scripts` | Pasó |
-| `web: npm test -- --run` | **1 suite, 4 pruebas pasaron** |
+| `web: npm test -- --run` | **2 suites, 6 pruebas pasaron** |
 | `web: npm run build` | Pasó; Vite generó `dist/` |
 | `mobile: npm run typecheck` | Pasó con `tsc --noEmit` |
 | `mobile: npx expo export --platform android` | Pasó; Metro generó el bundle Android |
 | `GET http://127.0.0.1:3001/health` | HTTP 200; PostgreSQL conectado |
 | `GET http://127.0.0.1:8000/health` | HTTP 200; MongoDB conectado |
+| `POST http://127.0.0.1:8000/api/auth/login` | HTTP 200 para Administrador, Vendedor y Consultor; cada respuesta incluye JWT |
+| Migración de cuentas de prueba | Cero cuentas con dominio reservado; las tres cuentas canónicas existen y las ventas asociadas al Vendedor se conservaron |
 | Venta real contra productos + ventas en `:8002` | Venta válida HTTP 201, stock 15→14 y documento persistido; insuficiente HTTP 409 con stock intacto; producto inexistente HTTP 404 |
 
 ## Pendiente de prueba real
 
-- La instancia preexistente en `127.0.0.1:8000` responde health 200, pero las ventas reciben HTTP 503 «El servicio de productos no está configurado». El PID que reporta Windows no corresponde a un proceso visible y no se pudo reiniciar esa instancia.
-- Para comprobar la saga real se inició temporalmente una instancia nueva del backend de ventas en `127.0.0.1:8002`, que sí cargó `PRODUCTS_SERVICE_URL`; esa instancia temporal se detuvo al terminar. Para el uso ordinario hay que reiniciar el proceso que ocupa 8000 desde la terminal/entorno que lo inició y comprobar una venta allí.
+- El backend de ventas se reinició en `:8000`; las tres cuentas autenticaron correctamente. El cliente web/móvil usa `SALES_API` desde `VITE_SALES_API_URL` / `EXPO_PUBLIC_SALES_API_URL` y llama a `/api/auth/login`.
+- Las cuentas antiguas se migraron a las direcciones `@omnimex.com` preservando el `_id` del vendedor, porque MongoDB contiene ventas referenciadas a esa identidad.
 - La compensación tras fallo al guardar en Mongo se valida mediante prueba automatizada con un fallo simulado; no se provocó una caída de Mongo real.
-- No se verificó la llamada real a Gemini ni el flujo completo de login/descargas desde navegador y dispositivo móvil. La clave no se envió al proveedor; el asistente se probó con mocks. Las suites/builds sí pasaron.
+- No se verificó el flujo completo de login/descargas desde navegador y dispositivo móvil. Los errores FastAPI con `detail` en forma de arreglo sí se cubren con prueba del formateador web y typecheck móvil.
+- No se verificó la llamada real a Gemini; el asistente se probó con mocks.
 - La instalación npm notificó advisories en dependencias de Expo y Node; `npm audit --omit=dev` en mobile reportó 39 (33 moderate, 5 high, 1 critical). La corrección automática forzada requeriría saltar a Expo 58, fuera de esta corrección puntual; no se ejecutó.

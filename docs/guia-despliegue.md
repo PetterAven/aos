@@ -26,9 +26,9 @@ No se incluyen dominios de despliegue, URIs de bases de datos, claves ni contras
    python -m scripts.seed_users
    ```
 
-   El comando garantiza los roles Administrador, Vendedor y Consultor; crea estas cuentas de prueba si aún no existen:
-   `admin@omnimex.test`, `vendedor@omnimex.test`, `consultor@omnimex.test`.
-   Solicita cada contraseña por consola (mínimo 10 caracteres), no la imprime ni la guarda en texto plano. No hay contraseñas predeterminadas; use las que introduzca en ese comando para iniciar sesión. Las cuentas preexistentes no se sobrescriben.
+   El comando garantiza los roles Administrador, Vendedor y Consultor; crea o actualiza estas cuentas de prueba:
+   `admin@omnimex.com`, `vendedor@omnimex.com`, `consultor@omnimex.com`.
+   Solicita cada contraseña por consola (mínimo 10 caracteres), no la imprime ni la guarda en texto plano. Para automatizarlo, acepta `OMNIMEX_ADMIN_PASSWORD`, `OMNIMEX_VENDEDOR_PASSWORD` y `OMNIMEX_CONSULTOR_PASSWORD` como variables temporales del proceso. Carga automáticamente `backend-ventas/.env`; almacena solo hashes.
 
 ## 3. Variables locales y JWT compartido
 

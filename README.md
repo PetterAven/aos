@@ -21,7 +21,7 @@ Sistema de ventas multiplataforma para abarrotes y comercio general, basado en d
 6. En `mobile`, definir `EXPO_PUBLIC_PRODUCTS_API_URL` y `EXPO_PUBLIC_SALES_API_URL` en `.env` con direcciones accesibles desde el dispositivo (no `localhost` en un teléfono); ejecutar `npm install`, `npx expo start` y `npm run typecheck`.
 7. El endpoint de autenticación de productos delega en el login Mongo de backend-ventas mediante `AUTH_SERVICE_URL=http://localhost:8000/api/auth/login`. En backend-productos configurar además `AUTH_SERVICE_URL` para usar la misma cuenta y JWT compartido.
 
-El script `scripts.seed_users` crea `admin@omnimex.test`, `vendedor@omnimex.test` y `consultor@omnimex.test`, uno por rol. Se solicita una contraseña distinta para cada cuenta sin mostrarla ni guardarla en claro. No hay contraseñas predeterminadas ni credenciales incrustadas.
+El script `scripts.seed_users` crea o actualiza `admin@omnimex.com`, `vendedor@omnimex.com` y `consultor@omnimex.com`, uno por rol. Solicita contraseñas sin mostrarlas o acepta `OMNIMEX_ADMIN_PASSWORD`, `OMNIMEX_VENDEDOR_PASSWORD` y `OMNIMEX_CONSULTOR_PASSWORD` como variables temporales del proceso; solo se guarda el hash. Carga la configuración de `backend-ventas/.env`.
 
 ## Demostración de control de stock (F1)
 

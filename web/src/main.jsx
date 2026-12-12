@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { canCreateSales, canManageProducts, canSeeReports, formatCurrency } from "./lib/access";
+import { apiErrorMessage } from "./lib/api-error";
 import "./style.css";
 
 const PRODUCTS_API = import.meta.env.VITE_PRODUCTS_API_URL || "";
@@ -17,8 +18,8 @@ async function api(base, path, token, options = {}) {
     }
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || body.error || `Error HTTP ${response.status}`);
+    const body = await response.json().catch(() => undefined);
+    throw new Error(apiErrorMessage(body, response.status));
   }
   return response.status === 204 ? null : response.json();
 }

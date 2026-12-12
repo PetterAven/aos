@@ -24,6 +24,25 @@ type Product = { id: string; nombre: string; sku: string; precio: number; stock:
 type Sale = { id: string; fecha: string; total: number; vendedor_id: string; estado: string; items: { nombre: string; cantidad: number }[] };
 type Session = { access_token: string; user: User };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function apiErrorMessage(body: unknown, status: number): string {
+  if (!isRecord(body)) return `Error HTTP ${status}`;
+  const detail = body.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .filter(isRecord)
+      .map((item) => item.msg)
+      .filter((message): message is string => typeof message === "string");
+    if (messages.length) return messages.join("; ");
+  }
+  if (typeof body.error === "string") return body.error;
+  return `Error HTTP ${status}`;
+}
+
 async function listAllProducts(token: string): Promise<Product[]> {
   const products: Product[] = [];
   let offset = 0;
@@ -50,8 +69,8 @@ async function request<T>(base: string, path: string, token?: string, init: Requ
     },
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || body.error || `Error HTTP ${response.status}`);
+    const body = await response.json().catch(() => undefined);
+    throw new Error(apiErrorMessage(body, response.status));
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }

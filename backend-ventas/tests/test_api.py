@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from app.main import create_app
+from app.models import LoginRequest, UserCreate, UserUpdate
 from app.security import create_access_token
 from app.settings import Settings
 
@@ -46,6 +47,18 @@ def test_login_rejects_malformed_email():
     client = TestClient(app)
     response = client.post("/api/auth/login", json={"email": "no-es-email", "password": "x"})
     assert response.status_code == 422
+
+
+def test_email_models_accept_standard_project_accounts():
+    email = "admin@omnimex.com"
+    assert LoginRequest(email=email, password="password").email == email
+    assert UserCreate(
+        nombre="Administrador",
+        email=email,
+        password="long-enough-password",
+        role="Administrador",
+    ).email == email
+    assert UserUpdate(email=email).email == email
 
 
 def test_consultant_cannot_access_admin_only_forecast():
