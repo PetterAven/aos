@@ -12,7 +12,8 @@
 ```
 
 - Uso: `GET /api/external/exchange`; web y móvil muestran tasa y convierten los precios/totales visibles a MXN, USD o EUR. Se requiere sesión JWT.
-- Errores: timeout de 5 s → HTTP 504; indisponibilidad o respuesta HTTP no exitosa → HTTP 502. La UI presenta error, no inventa una tasa.
+- Resiliencia: timeout de 5 s por intento; hasta 2 intentos a Frankfurter con una pausa de 200 ms. Si falla la red, vence el timeout, responde HTTP no exitoso o faltan tasas requeridas, consulta `https://open.er-api.com/v6/latest/{base}`. El segundo proveedor usa el mismo timeout y política de reintento; su respuesta `conversion_rates` se normaliza al formato de Omnimex y se multiplica por `amount`.
+- Errores: solo si ambos proveedores fallan se devuelve HTTP 502 con un resumen de ambos fallos; no se fabrican valores ni se usa una tasa antigua. Cada respuesta incluye el proveedor que contestó. La UI presenta el error.
 
 ## Clima — Open-Meteo
 
@@ -30,8 +31,8 @@
 
 ## IA conversacional — Gemini API
 
-El asistente consume `https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`. La clave se recibe de `GEMINI_API_KEY`, nunca desde el cliente. Límite de salida: 300 tokens; timeout: 12 s. Consulte [agente-ia.md](./agente-ia.md) para el contexto y manejo de errores.
+El asistente consume `https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`. La clave se recibe de `GEMINI_API_KEY`, nunca desde el cliente, y se envía en el header `x-goog-api-key` (no en la URL). El modelo se configura con `GEMINI_MODEL` (por defecto `gemini-3.8-flash`). Límite de salida: 300 tokens; timeout: 12 s. Timeout → HTTP 504; rechazo HTTP del proveedor → HTTP 502 con estado y mensaje informado por Gemini; error de conexión → HTTP 502 claro; respuesta malformada → HTTP 502. Consulte [agente-ia.md](./agente-ia.md).
 
 ## Verificación observada
 
-El 2026-12-09 se consultaron directamente los endpoints públicos: Frankfurter respondió con fecha/tasas para MXN → USD/EUR y Open-Meteo devolvió temperatura, humedad, código de clima y velocidad del viento. Esto confirma que los proveedores respondían desde el entorno de verificación, pero no equivale a una prueba autenticada de los endpoints FastAPI/web/móvil. Esa prueba de integración queda pendiente de MongoDB/JWT locales. Gemini no se probó porque no hay `GEMINI_API_KEY` configurada.
+El 2026-12-09 se consultaron directamente los endpoints públicos: Frankfurter respondió con fecha/tasas para MXN → USD/EUR y Open-Meteo devolvió temperatura, humedad, código de clima y velocidad del viento. El fallback/reintento de tipo de cambio se prueba en pytest con respuestas simuladas, no es una llamada E2E autenticada. Gemini requiere `GEMINI_API_KEY`; sus headers y errores se verifican con pruebas simuladas. No se usa la clave configurada para hacer llamadas externas desde este entorno.

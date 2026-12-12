@@ -20,7 +20,7 @@ const categories = [
   { code: "DE", name: "Desayuno y cereales", products: ["Cereal de maíz 500 g", "Cereal de avena y miel 450 g", "Granola con frutos secos 400 g", "Mermelada de fresa 270 g", "Miel de abeja 330 g", "Crema de cacahuate 340 g", "Cajeta de leche 350 g", "Jarabe para hot cakes 700 ml", "Harina para hot cakes 800 g", "Tortillas de harina 10 piezas"] },
   { code: "MA", name: "Mascotas", products: ["Alimento seco para perro adulto 2 kg", "Alimento seco para cachorro 2 kg", "Alimento seco para gato adulto 1 kg", "Alimento húmedo para perro 100 g", "Alimento húmedo para gato 85 g", "Arena sanitaria para gato 5 kg", "Premios para perro 100 g", "Premios para gato 60 g", "Shampoo para perro 350 ml", "Plato plástico para mascota pieza"] },
   { code: "BB", name: "Bebés", products: ["Pañales etapa 3 40 piezas", "Pañales etapa 4 38 piezas", "Toallitas húmedas 80 piezas", "Fórmula infantil etapa 1 400 g", "Fórmula infantil etapa 2 400 g", "Papilla de manzana 113 g", "Papilla de verduras 113 g", "Shampoo para bebé 400 ml", "Crema para rozaduras 100 g", "Biberón plástico 250 ml"] },
-  { code: "PAE", name: "Papelería", products: ["Cuaderno profesional cuadro grande 100 hojas", "Cuaderno profesional raya 100 hojas", "Lápiz de grafito número 2 pieza", "Bolígrafo azul punto mediano pieza", "Bolígrafo negro punto mediano pieza", "Marcador permanente negro pieza", "Pegamento blanco 110 g", "Tijeras escolares pieza", "Papel bond carta 100 hojas", "Cinta adhesiva transparente 18 m"] },
+  { code: "PAE", name: "Papelería y electrónica", products: ["Cuaderno profesional cuadro grande 100 hojas", "Cuaderno profesional raya 100 hojas", "Lápiz de grafito número 2 pieza", "Bolígrafo azul punto mediano pieza", "Bolígrafo negro punto mediano pieza", "Laptop 14 pulgadas", "Mouse inalámbrico USB", "Teclado USB", "Monitor LED 24 pulgadas", "Audífonos con micrófono"] },
   { code: "DEU", name: "Desechables", products: ["Vasos de plástico 20 piezas", "Platos de plástico 20 piezas", "Cubiertos desechables 24 piezas", "Servilletas 250 piezas", "Papel aluminio 7 m", "Película plástica para alimentos 30 m", "Bolsas para basura medianas 20 piezas", "Contenedores con tapa 5 piezas", "Popotes flexibles 25 piezas", "Charola de aluminio pieza"] },
   { code: "DU", name: "Dulces y chocolates", products: ["Chocolate con leche barra 40 g", "Chocolate amargo barra 40 g", "Caramelos surtidos 100 g", "Gomitas enchiladas 100 g", "Paleta de caramelo pieza", "Malvaviscos 180 g", "Chicle de menta 12 piezas", "Mazapán de cacahuate pieza", "Dulce de tamarindo 100 g", "Galleta cubierta de chocolate 6 piezas"] },
   { code: "FA", name: "Farmacia básica", products: ["Paracetamol 500 mg 10 tabletas", "Ibuprofeno 400 mg 10 tabletas", "Alcohol etílico 250 ml", "Agua oxigenada 250 ml", "Curitas adhesivas 20 piezas", "Gasas estériles 10 piezas", "Suero oral sabor naranja 500 ml", "Termómetro digital pieza", "Algodón plisado 100 g", "Gel para golpes 60 g"] }
@@ -80,16 +80,16 @@ async function seed() {
         const price = (2.5 + ((index * 17.39) % 498)).toFixed(2);
         const stock = ((index * 29) % 150) + 1;
         await client.query(
-          `INSERT INTO productos (nombre, sku, precio, stock, categoria_id, proveedor_id)
+            `INSERT INTO productos (nombre, sku, precio, stock, categoria_id, proveedor_id)
            VALUES ($1, $2, $3, $4, $5, $6)
            ON CONFLICT (sku) DO UPDATE SET nombre = EXCLUDED.nombre, precio = EXCLUDED.precio,
-             stock = EXCLUDED.stock, categoria_id = EXCLUDED.categoria_id,
+               categoria_id = EXCLUDED.categoria_id,
              proveedor_id = EXCLUDED.proveedor_id, updated_at = now()`,
           [name, sku, price, stock, categoryIds.get(category.code), supplierIds[index % supplierIds.length]]
         );
       }
     }
-    if (index < 200) throw new Error(`El catálogo debe tener al menos 200 productos; encontrados: ${index}.`);
+    if (index !== 200) throw new Error(`El catálogo debe tener exactamente 200 productos; encontrados: ${index}.`);
     await client.query("COMMIT");
     console.log(`Seed completado: ${index} productos, ${categories.length} categorías y ${suppliers.length} proveedores.`);
   } catch (error) {

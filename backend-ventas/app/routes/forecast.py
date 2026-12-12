@@ -22,6 +22,14 @@ CHAT_SYSTEM_PROMPT = (
 )
 
 
+def _provider_error_message(response: httpx.Response) -> str:
+    try:
+        message = response.json().get("error", {}).get("message")
+    except (ValueError, AttributeError):
+        message = None
+    return message.strip()[:300] if isinstance(message, str) and message.strip() else "respuesta de error sin detalle"
+
+
 @router.post("/assistant")
 async def assistant(
     payload: ChatRequest,
@@ -87,14 +95,36 @@ async def assistant(
     }
     try:
         async with httpx.AsyncClient(timeout=12.0) as client:
-            response = await client.post(url, params={"key": settings.gemini_api_key}, json=body)
+            response = await client.post(
+                url,
+                headers={"x-goog-api-key": settings.gemini_api_key},
+                json=body,
+            )
             response.raise_for_status()
         answer = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
     except httpx.TimeoutException as exc:
-        raise HTTPException(status_code=504, detail="El asistente de IA agotó el tiempo de respuesta.") from exc
-    except httpx.HTTPError as exc:
-        logger.exception("Gemini rechazó la solicitud.")
-        raise HTTPException(status_code=502, detail="El proveedor de IA no pudo procesar la consulta.") from exc
+        logger.warning("Gemini agotó el tiempo de respuesta.")
+        raise HTTPException(
+            status_code=504,
+            detail="Gemini no respondió dentro de 12 segundos; intenta nuevamente.",
+        ) from exc
+    except httpx.HTTPStatusError as exc:
+        provider_message = _provider_error_message(exc.response)
+        logger.warning(
+            "Gemini respondió HTTP %s: %s",
+            exc.response.status_code,
+            provider_message,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Gemini rechazó la solicitud (HTTP {exc.response.status_code}): {provider_message}",
+        ) from exc
+    except httpx.RequestError as exc:
+        logger.warning("No se pudo conectar con Gemini: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail="No se pudo conectar con Gemini; revisa la conectividad del proveedor e intenta nuevamente.",
+        ) from exc
     except (KeyError, IndexError, TypeError) as exc:
         raise HTTPException(status_code=502, detail="Respuesta inválida del proveedor de IA.") from exc
     return {"answer": answer, "model": settings.gemini_model}

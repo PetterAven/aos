@@ -3,8 +3,8 @@ const { categories, suppliers, productSku } = require("../scripts/seed");
 describe("catálogo inicial", () => {
   const products = categories.flatMap((category) => category.products);
 
-  test("incluye al menos 200 productos con nombres únicos", () => {
-    expect(products.length).toBeGreaterThanOrEqual(200);
+  test("incluye exactamente 200 productos con nombres únicos", () => {
+    expect(products).toHaveLength(200);
     expect(new Set(products).size).toBe(products.length);
   });
 
@@ -19,5 +19,15 @@ describe("catálogo inicial", () => {
     );
     expect(skus).toHaveLength(200);
     expect(new Set(skus).size).toBe(200);
+  });
+
+  test("incluye artículos reconocibles de cómputo", () => {
+    expect(products).toEqual(expect.arrayContaining([
+      "Laptop 14 pulgadas",
+      "Mouse inalámbrico USB",
+      "Teclado USB",
+      "Monitor LED 24 pulgadas",
+      "Audífonos con micrófono"
+    ]));
   });
 });

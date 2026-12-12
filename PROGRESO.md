@@ -12,36 +12,37 @@ Estado actualizado durante la auditoría solicitada. El código y los manifiesto
 - [x] F5 implementada: Expo/React Native con endpoints `EXPO_PUBLIC_*`; typecheck y bundle Android pasan.
 - [x] F6 implementada: manifiestos de despliegue, documentación, pruebas y checklist de rúbrica.
 
-## Validación ejecutada (2026-12-09)
+## Validación ejecutada en esta iteración
 
-- backend-productos: `npm test -- --runInBand` — **12 pruebas pasaron en 3 suites** (Node 22.20.0).
-- backend-ventas: `python -m pytest -q` — **12 pasaron**; `python -m compileall -q app tests scripts` pasó (Python 3.13.5).
-- web: `npm test` — **4 pasaron**; `npm run build` pasó.
-- móvil: `npm run typecheck` pasó; `npx expo export --platform android` pasó tras agregar la dependencia SDK-compatible `expo-asset`.
-- seed estático: **200 productos, nombres y SKUs únicos en 20 categorías**. No cargado en PostgreSQL.
-- Las APIs públicas de Frankfurter y Open-Meteo respondieron durante las probes directas; las rutas autenticadas de Omnimex no se pudieron probar sin BD/JWT.
-- Health real accesible en `localhost:8000`: **HTTP 503 / MongoDB no disponible**. `localhost:3001` no tenía servicio escuchando.
-- No se ejecutó venta real ni conexión a Supabase/Atlas: no existen `.env` locales ni credenciales configuradas. No se desplegó infraestructura.
-- Instalación/auditoría npm reporta advisories en dependencias: 23 en árbol de backend-productos durante instalación y 39 en mobile (33 moderate, 5 high, 1 critical). La corrección automática forzada requeriría actualizar Expo fuera del major actual; no se aplicó para evitar una migración de stack no validada.
+- backend-productos: `npm test -- --runInBand` — **13 pruebas pasaron en 3 suites**.
+- backend-ventas: `python -m pytest -q` — **16 pasaron** (11 warnings de deprecación); `python -m compileall -q app tests scripts` pasó.
+- web: `npm test -- --run` — **4 pasaron**; `npm run build` pasó.
+- móvil: `npm run typecheck` pasó; `npx expo export --platform android` pasó.
+- Seed aplicado a PostgreSQL: **200 productos**; incluye Laptop, Mouse, Teclado, Monitor y Audífonos, manteniendo stock existente en upsert.
+- Health real: `http://127.0.0.1:3001/health` y `http://127.0.0.1:8000/health` respondieron HTTP 200 con sus bases disponibles.
+- Venta E2E real con servicios y bases conectados en una instancia nueva temporal de backend-ventas en `:8002`: válida HTTP 201, inventario 15→14 y venta persistida; stock insuficiente HTTP 409 e inventario intacto; producto inexistente HTTP 404. La compensación por fallo de Mongo quedó cubierta por una prueba automatizada con fallo simulado, no con fallo inducido en la base real.
+- La instancia preexistente en `:8000` responde health 200, pero su configuración cargada no tiene `PRODUCTS_SERVICE_URL` y devuelve HTTP 503 al registrar ventas. Windows reporta un PID que no corresponde a un proceso visible; no se pudo reiniciar esa instancia desde esta sesión.
+- No se llamó a Gemini con la clave. La integración se probó con mocks y el fallo del proveedor tiene tratamiento explícito. No se verificaron flujos completos desde navegador/dispositivo ni se hizo despliegue cloud.
+- Se mantiene pendiente atender advisories de npm reportados anteriormente; la actualización forzada implicaría cambiar la versión mayor de Expo y no se aplicó dentro de esta iteración.
 
-## Pendientes que requieren configuración del propietario
+## Pendientes que requieren acción/configuración del propietario
 
-- Crear `.env` locales desde los cuatro `.env.example`, configurar `DATABASE_URL`, `MONGODB_URI`, JWT compartido, `PRODUCTS_SERVICE_URL` y URLs del cliente. No compartir credenciales en el chat.
-- Ejecutar `npm run seed` para aplicar esquema y catálogo; ejecutar `python -m scripts.seed_users` para crear roles/cuentas de prueba. Las contraseñas se eligen en consola y nunca se imprimen.
-- Proporcionar `assets/logo.png`; habilitar Gemini con `GEMINI_API_KEY` si se desea probar el asistente.
+- Reiniciar el backend de ventas que actualmente ocupa el puerto 8000 desde la terminal/entorno que lo lanzó para que lea `PRODUCTS_SERVICE_URL`; después confirmar `GET /health` y repetir la venta válida en `:8000`. Los servicios actuales usan sus `.env` locales, ignorados por Git.
+- Para móvil físico, cambiar `EXPO_PUBLIC_PRODUCTS_API_URL` y `EXPO_PUBLIC_SALES_API_URL` de loopback a la IP LAN del equipo; `127.0.0.1` solo funciona desde emulador/host local.
+- Proporcionar/confirmar `assets/logo.png` y probar la descarga de reportes desde cada cliente. No se validó reporte renderizado con el logo.
+- Probar Gemini real y los flujos de cliente cuando se elija explícitamente; el secreto no se transmitió ni se mostró durante esta sesión.
 - Crear Supabase, Atlas, Render, Railway/Koyeb/Cloud Run, Vercel y EAS; configurar dominios/CORS y validar endpoints publicados.
-- Repetir la venta válida, stock insuficiente, producto inexistente y compensación contra servicios reales; los casos actuales de integración de saga usan fakes.
 
 ## Registro de fases
 
 | Fase | Estado del código | Pendiente |
 |---|---|---|
 | Paso 0 | Completado | — |
-| F1 | Implementada; Jest, nombres y SKUs estáticos verificados | Aplicar esquema/seed a DB real |
-| F2 | Implementada; 12 pruebas FastAPI pasan | Probar Mongo/PostgreSQL reales y cuentas |
-| F3 | Implementada | API key Gemini y servicio de ventas conectado |
-| F4 | Implementada; 4 pruebas y build web pasan | Login/E2E con APIs reales |
-| F5 | Implementada; typecheck y bundle Android pasan | Build firmado y prueba en dispositivo real |
+| F1 | Implementada; 13 pruebas Jest; 200 productos en PostgreSQL | — |
+| F2 | Implementada; 16 pruebas FastAPI; health y ventas comprobadas en E2E con bases reales | Reiniciar instancia existente en `:8000` para reconectar productos |
+| F3 | Implementada; pruebas de integración mock pasan | Validar proveedor Gemini real |
+| F4 | Implementada; 4 pruebas y build web pasan | Login/descargas desde navegador |
+| F5 | Implementada; typecheck y bundle Android pasan | Prueba en dispositivo físico con IP LAN |
 | F6 | Documentación y despliegue preparados | URLs cloud y logo proporcionado |
 
 Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).

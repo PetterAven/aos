@@ -11,7 +11,7 @@ class Settings:
     jwt_expires_in_minutes: int = 480
     products_service_url: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.0-flash"
+    gemini_model: str = "gemini-3.8-flash"
     exchange_rate_base_url: str = "https://api.frankfurter.app"
     logo_path: str = "../assets/logo.png"
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://localhost:8081")
@@ -34,7 +34,7 @@ class Settings:
             jwt_expires_in_minutes=int(os.getenv("JWT_EXPIRES_IN_MINUTES", "480")),
             products_service_url=os.getenv("PRODUCTS_SERVICE_URL", "").rstrip("/"),
             gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
-            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
             exchange_rate_base_url=os.getenv(
                 "EXCHANGE_RATE_BASE_URL", "https://api.frankfurter.app"
             ).rstrip("/"),
