@@ -69,6 +69,18 @@ def test_email_models_accept_standard_project_accounts():
     assert UserUpdate(email=email).email == email
 
 
+def test_user_name_rejects_blank_text():
+    with pytest.raises(ValueError):
+        UserCreate(
+            nombre="   ",
+            email="vendedor@omnimex.com",
+            password="long-enough-password",
+            role="Vendedor",
+        )
+    with pytest.raises(ValueError):
+        UserUpdate(nombre="   ")
+
+
 def test_consultant_cannot_access_admin_only_forecast():
     client = TestClient(create_app(settings=TEST_SETTINGS))
     token = create_access_token("507f1f77bcf86cd799439011", "Consultor", TEST_SETTINGS)

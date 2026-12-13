@@ -57,4 +57,12 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Escáner móvil con Expo Camera, permisos, prevención de lecturas repetidas y controles de cantidad para venta.
 - Impresión web de códigos QR por producto con PDF y logo.
 - Diseño con paleta Omnimex, chips de stock, tarjetas de resumen, skeletons y navegación móvil por pestañas.
-- Validación: backend-productos 15 pruebas pasan; backend-ventas 20 pruebas pasan; web 6 pruebas y build pasan; móvil typecheck y export Android pasan.
+- Validación inicial: backend-productos 15 pruebas pasan; backend-ventas 20 pruebas pasan; web 6 pruebas y build pasan; móvil typecheck y export Android pasan.
+
+## Auditoría 2026-12-13
+
+- Corregida la validación de nombres de usuario para rechazar nombres compuestos solo por espacios.
+- Normalizada la URL configurable de tipo de cambio para aceptar correctamente una base que ya termine en `/latest`.
+- Agregado timeout de 25 segundos a las solicitudes HTTP móviles, con mensaje explícito al abortarse.
+- Alineados `expo-camera` y `expo-location` con Expo SDK 52 (`~16.0.18` y `~18.0.10`).
+- Validación final: backend-productos 15 pruebas pasan; backend-ventas 21 pruebas pasan; web 6 pruebas pasan y build pasa; móvil typecheck y export Android pasan.

@@ -72,7 +72,8 @@ async def exchange_rates(
 ):
     base = base.upper()
     targets = sorted(SUPPORTED_CURRENCIES - {base})
-    endpoint = f"{request.app.state.settings.exchange_rate_base_url}/latest"
+    configured_endpoint = request.app.state.settings.exchange_rate_base_url.rstrip("/")
+    endpoint = configured_endpoint if configured_endpoint.endswith("/latest") else f"{configured_endpoint}/latest"
     params = {"from": base, "to": ",".join(targets), "amount": 1}
     try:
         async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:

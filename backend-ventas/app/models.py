@@ -21,6 +21,14 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=10, max_length=72)
     role: RoleName
 
+    @field_validator("nombre")
+    @classmethod
+    def nombre_no_vacio(cls, value: str):
+        value = value.strip()
+        if not value:
+            raise ValueError("El nombre no puede estar vacío.")
+        return value
+
     @field_validator("password")
     @classmethod
     def bcrypt_password_limit(cls, value: str):
@@ -35,6 +43,16 @@ class UserUpdate(BaseModel):
     email: EmailStr | None = None
     password: str | None = Field(default=None, min_length=10, max_length=72)
     role: RoleName | None = None
+
+    @field_validator("nombre")
+    @classmethod
+    def nombre_no_vacio(cls, value: str | None):
+        if value is None:
+            return value
+        value = value.strip()
+        if not value:
+            raise ValueError("El nombre no puede estar vacío.")
+        return value
 
     @field_validator("password")
     @classmethod

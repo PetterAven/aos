@@ -63,14 +63,27 @@ async function listAllProducts(token: string): Promise<Product[]> {
 
 async function request<T>(base: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
   if (!base) throw new Error("Configura la URL del backend en las variables EXPO_PUBLIC_*.");
-  const response = await fetch(`${base}${path}`, {
-    ...init,
-    headers: {
-      ...(init.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      ...init,
+      signal: controller.signal,
+      headers: {
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    });
+  } catch (issue) {
+    if (issue instanceof Error && issue.name === "AbortError") {
+      throw new Error("La solicitud tardó demasiado (timeout de 25s).");
+    }
+    throw issue;
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => undefined);
     throw new Error(apiErrorMessage(body, response.status));
