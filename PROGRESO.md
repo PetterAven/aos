@@ -7,7 +7,7 @@ Estado actualizado durante la auditoría solicitada. El código y los manifiesto
 - [x] Paso 0: requisitos y repositorio.
 - [x] F1 implementada: esquema PostgreSQL, seed idempotente de 200 productos y API de productos con JWT/CRUD/descuento atómico.
 - [x] F2 implementada: usuarios/roles Mongo, ventas con compensación, reportes y endpoints de servicios externos.
-- [x] F3 implementada: asistente Gemini y agente predictivo. Prueba real de Gemini pendiente de API key.
+- [x] F3 implementada: asistente con Groq (`qwen/qwen3.8-27b`) como proveedor principal, Gemini como respaldo y catálogo de Postgres como fallback automático. Pruebas y consultas reales verificadas.
 - [x] F4 implementada: web React/Vite con endpoints configurables por `VITE_*`.
 - [x] F5 implementada: Expo/React Native con endpoints `EXPO_PUBLIC_*`; typecheck y bundle Android pasan.
 - [x] F6 implementada: manifiestos de despliegue, documentación, pruebas y checklist de rúbrica.
