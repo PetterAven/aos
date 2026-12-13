@@ -18,6 +18,14 @@ def test_health_endpoint_reports_missing_database():
     assert response.json()["database"] == "unavailable"
 
 
+def test_startup_fails_clearly_when_products_service_url_is_missing():
+    app = create_app(settings=Settings(jwt_secret=TEST_SETTINGS.jwt_secret))
+
+    with pytest.raises(RuntimeError, match="PRODUCTS_SERVICE_URL no está configurado"):
+        with TestClient(app):
+            pass
+
+
 def test_health_endpoint_pings_mongodb():
     class HealthyDatabase:
         async def command(self, operation):

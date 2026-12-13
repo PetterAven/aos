@@ -78,6 +78,8 @@ function App() {
   const [message, setMessage] = useState("");
   const [chatText, setChatText] = useState("");
   const [chatAnswer, setChatAnswer] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [exchangeLoading, setExchangeLoading] = useState(false);
   const [forecast, setForecast] = useState([]);
   const [sales, setSales] = useState([]);
   const [users, setUsers] = useState([]);
@@ -221,17 +223,22 @@ function App() {
   }
 
   async function askAssistant(event) {
-    event.preventDefault(); setChatAnswer(""); setError("");
+    event.preventDefault(); setChatAnswer(""); setError(""); setChatLoading(true);
     try {
       const result = await api(SALES_API, "/api/ai/assistant", token, { method: "POST", body: JSON.stringify({ message: chatText }) });
       setChatAnswer(result.answer);
     } catch (issue) { setError(issue.message); }
+    finally { setChatLoading(false); }
   }
 
   async function loadExchange() {
-    setError("");
-    try { setRates(await api(SALES_API, "/api/external/exchange?amount=1&base=MXN", token)); }
+    setError(""); setExchangeLoading(true);
+    try {
+      const params = new URLSearchParams({ amount: "1", base: "MXN" });
+      setRates(await api(SALES_API, `/api/external/exchange?${params}`, token));
+    }
     catch (issue) { setError(issue.message); }
+    finally { setExchangeLoading(false); }
   }
 
   async function loadWeather(event) {
@@ -293,8 +300,8 @@ function App() {
           {canCreateSales(role) && <div className="cart-bar"><span>Total estimado <strong>{displayCurrency(total)}</strong></span><button className="primary" disabled={!total} onClick={submitSale}>Registrar venta</button></div>}
         </section>
         <div className="grid-two">
-          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div><button className="secondary" onClick={loadExchange}>Consultar</button></div>
-            {rates && <div className="rates">{Object.entries(rates.rates).map(([rateCurrency, value]) => <div key={rateCurrency}><span>1 MXN a {rateCurrency}</span><strong>{rateCurrency === "MXN" ? "1.00" : Number(value).toFixed(4)}</strong></div>)}</div>}
+          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div><button className="secondary" onClick={loadExchange} disabled={exchangeLoading}>{exchangeLoading ? "Consultando…" : "Consultar"}</button></div>
+            {rates && <><div className="rates">{Object.entries(rates.rates).map(([rateCurrency, value]) => <div key={rateCurrency}><span>1 MXN a {rateCurrency}</span><strong>{Number(value).toFixed(4)}</strong></div>)}</div><p className="muted">Fecha de cotización: {rates.date}</p></>}
           </section>
           <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Clima</h2></div></div>
             <form className="weather-form" onSubmit={loadWeather}><input aria-label="Latitud" placeholder="Latitud" type="number" step="any" value={coords.latitude} onChange={(e) => setCoords({ ...coords, latitude: e.target.value })} required /><input aria-label="Longitud" placeholder="Longitud" type="number" step="any" value={coords.longitude} onChange={(e) => setCoords({ ...coords, longitude: e.target.value })} required /><button className="secondary">Consultar</button></form>
@@ -302,7 +309,7 @@ function App() {
           </section>
         </div>
         {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">GEMINI FLASH</p><h2>Asistente de ventas</h2></div></div>
-          <form className="search-row" onSubmit={askAssistant}><input placeholder="Ej. ¿Qué puedo vender con el café?" value={chatText} onChange={(e) => setChatText(e.target.value)} required /><button className="primary">Preguntar</button></form>{chatAnswer && <p className="assistant-answer">{chatAnswer}</p>}
+          <form className="search-row" onSubmit={askAssistant}><input placeholder="Ej. ¿Qué puedo vender con el café?" value={chatText} onChange={(e) => setChatText(e.target.value)} required /><button className="primary" disabled={chatLoading}>{chatLoading ? "Consultando…" : "Preguntar"}</button></form>{chatLoading && <p className="muted" role="status" aria-live="polite">Consultando…</p>}{chatAnswer && <p className="assistant-answer" role="status">{chatAnswer}</p>}
         </section>}
         {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">AGENTE PREDICTIVO</p><h2>Reabasto recomendado</h2></div><button className="secondary" onClick={loadForecast}>Analizar demanda</button></div>
           <div className="forecast-list">{forecast.map((item) => <div className="forecast-row" key={item.producto_id}><div><strong>{item.nombre}</strong><span>{item.unidades_vendidas} unidades en 30 días · {item.dias_hasta_agotarse ?? "—"} días de stock</span></div><div className="bar-track"><span style={{ width: `${Math.min(100, 100 / Math.max(1, item.dias_hasta_agotarse || 1))}%` }} /></div><em>{item.recomendacion}</em></div>)}{!forecast.length && <p className="muted">Ejecuta el análisis para ver riesgo de agotamiento.</p>}</div>

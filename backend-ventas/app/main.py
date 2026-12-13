@@ -23,6 +23,11 @@ def create_app(settings: Settings | None = None, database=None, products_client=
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         mongo_client = None
+        if not resolved_settings.products_service_url:
+            raise RuntimeError(
+                "PRODUCTS_SERVICE_URL no está configurado. "
+                "Configúralo antes de iniciar backend-ventas."
+            )
         if app.state.database is None and resolved_settings.mongodb_uri:
             if len(resolved_settings.jwt_secret) < 32:
                 raise RuntimeError("JWT_SECRET debe tener al menos 32 caracteres.")

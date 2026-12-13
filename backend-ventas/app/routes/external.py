@@ -66,7 +66,7 @@ def _provider_failure(error: Exception) -> str:
 @router.get("/exchange")
 async def exchange_rates(
     request: Request,
-    amount: float = Query(gt=0, le=1_000_000),
+    amount: float = Query(default=1, gt=0, le=1_000_000),
     base: str = Query(default="MXN", pattern="^(MXN|USD|EUR)$"),
     user=Depends(get_current_user),
 ):

@@ -98,12 +98,14 @@ export default function App() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [forecast, setForecast] = useState<any[]>([]);
-  const [exchange, setExchange] = useState<Record<string, number> | null>(null);
+  const [exchange, setExchange] = useState<{ rates: Record<string, number>; date: string } | null>(null);
+  const [exchangeLoading, setExchangeLoading] = useState(false);
   const [weather, setWeather] = useState<any>(null);
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState("");
+  const [assistantLoading, setAssistantLoading] = useState(false);
   const [productDraft, setProductDraft] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
   const [userDraft, setUserDraft] = useState({ nombre: "", email: "", password: "", role: "Vendedor" as Role });
@@ -118,7 +120,7 @@ export default function App() {
   const tabs: DashboardTab[] = ["catalogo", "ventas"];
   if (role === "Administrador" || role === "Consultor") tabs.push("reportes");
   if (role === "Administrador") tabs.push("admin");
-  const exchangeRate = currency === "MXN" ? 1 : exchange?.[currency];
+  const exchangeRate = currency === "MXN" ? 1 : exchange?.rates[currency];
   const displayPrice = (value: number) => exchangeRate
     ? new Intl.NumberFormat("es-MX", { style: "currency", currency }).format(value * exchangeRate)
     : currency === "MXN" ? formatPrice(value) : "Tipo de cambio sin datos";
@@ -202,10 +204,12 @@ export default function App() {
   }
 
   async function getExchange() {
+    setError(""); setExchangeLoading(true);
     try {
-      const result = await request<any>(SALES_API, "/api/external/exchange?amount=1&base=MXN", token);
-      setExchange(result.rates);
+      const params = new URLSearchParams({ amount: "1", base: "MXN" });
+      setExchange(await request<{ rates: Record<string, number>; date: string }>(SALES_API, `/api/external/exchange?${params}`, token));
     } catch (issue) { setError((issue as Error).message); }
+    finally { setExchangeLoading(false); }
   }
 
   async function getWeather() {
@@ -216,10 +220,12 @@ export default function App() {
   }
 
   async function ask() {
+    setError(""); setAnswer(""); setAssistantLoading(true);
     try {
       const result = await request<any>(SALES_API, "/api/ai/assistant", token, { method: "POST", body: JSON.stringify({ message: question }) });
       setAnswer(result.answer);
     } catch (issue) { setError((issue as Error).message); }
+    finally { setAssistantLoading(false); }
   }
 
   async function loadForecast() {
@@ -275,8 +281,8 @@ export default function App() {
         </View>)}
         {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Venta actual · {displayPrice(total)}</Text><Button title="Registrar venta" onPress={submitSale} disabled={!total} /></View>}
         {role === "Administrador" && <View style={styles.card}><Text style={styles.heading}>{editingProduct ? "Editar producto" : "Nuevo producto"}</Text>{(["nombre", "sku", "precio", "stock", "categoria_id", "proveedor_id"] as const).map((key) => <Field key={key} placeholder={key} value={productDraft[key]} onChangeText={(value) => setProductDraft({ ...productDraft, [key]: value })} />)}<Button title="Guardar producto" onPress={saveProduct} /></View>}
-        {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Asistente de ventas</Text><Field placeholder="¿Qué producto combina con el café?" value={question} onChangeText={setQuestion} /><Button title="Preguntar" onPress={ask} />{!!answer && <Text style={styles.answer}>{answer}</Text>}</View>}
-        <View style={styles.card}><Text style={styles.heading}>Servicios externos</Text><Button title="Consultar tipo de cambio MXN" secondary onPress={getExchange} />{!!exchange && <Text style={styles.muted}>USD {exchange.USD?.toFixed(4)} · EUR {exchange.EUR?.toFixed(4)}</Text>}<Field placeholder="Latitud" keyboardType="decimal-pad" value={latitude} onChangeText={setLatitude} /><Field placeholder="Longitud" keyboardType="decimal-pad" value={longitude} onChangeText={setLongitude} /><Button title="Consultar clima" secondary onPress={getWeather} />{!!weather && <Text style={styles.muted}>{weather.temperature_2m}° · humedad {weather.relative_humidity_2m}%</Text>}</View>
+        {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Asistente de ventas</Text><Field placeholder="¿Qué producto combina con el café?" value={question} onChangeText={setQuestion} /><Button title={assistantLoading ? "Consultando…" : "Preguntar"} onPress={ask} disabled={assistantLoading} />{assistantLoading && <Text style={styles.muted} accessibilityRole="progressbar">Consultando…</Text>}{!!answer && <Text style={styles.answer}>{answer}</Text>}</View>}
+        <View style={styles.card}><Text style={styles.heading}>Servicios externos</Text><Button title={exchangeLoading ? "Consultando…" : "Consultar tipo de cambio MXN"} secondary onPress={getExchange} disabled={exchangeLoading} />{!!exchange && <><Text style={styles.muted}>MXN {exchange.rates.MXN?.toFixed(4)} · USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)}</Text><Text style={styles.muted}>Fecha de cotización: {exchange.date}</Text></>}<Field placeholder="Latitud" keyboardType="decimal-pad" value={latitude} onChangeText={setLatitude} /><Field placeholder="Longitud" keyboardType="decimal-pad" value={longitude} onChangeText={setLongitude} /><Button title="Consultar clima" secondary onPress={getWeather} />{!!weather && <Text style={styles.muted}>{weather.temperature_2m}° · humedad {weather.relative_humidity_2m}%</Text>}</View>
       </ScrollView>}
       {view === "ventas" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Ventas recientes</Text>{sales.map((sale) => <View key={sale.id} style={styles.card}><Text style={styles.productName}>{formatPrice(sale.total)} · {sale.estado}</Text><Text style={styles.muted}>{new Date(sale.fecha).toLocaleString()} · {sale.items.map((item) => `${item.nombre} ×${item.cantidad}`).join(", ")}</Text></View>)}</ScrollView>}
       {view === "reportes" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Reportes PDF y Excel</Text>{["sales", "inventory", "top-products", "sales-by-vendor"].map((kind) => <View key={kind} style={styles.card}><Text style={styles.productName}>{kind}</Text><View style={styles.row}><Button title="PDF" onPress={() => downloadReport("pdf", kind)} /><Button title="Excel" secondary onPress={() => downloadReport("xlsx", kind)} /></View></View>)}</ScrollView>}

@@ -14,6 +14,39 @@ def _client():
     return TestClient(app), {"Authorization": f"Bearer {token}"}
 
 
+def test_exchange_defaults_to_one_mxn_without_required_query_parameters(monkeypatch):
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def get(self, url, *, params=None):
+            assert params == {"from": "MXN", "to": "EUR,USD", "amount": 1}
+            return httpx.Response(
+                200,
+                json={"date": "2026-12-12", "rates": {"EUR": 0.05, "USD": 0.06}},
+                request=httpx.Request("GET", url),
+            )
+
+    monkeypatch.setattr("app.routes.external.httpx.AsyncClient", FakeAsyncClient)
+    client, auth = _client()
+    response = client.get("/api/external/exchange", headers=auth)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "base": "MXN",
+        "amount": 1,
+        "date": "2026-12-12",
+        "provider": "Frankfurter",
+        "rates": {"MXN": 1, "EUR": 0.05, "USD": 0.06},
+    }
+
+
 def test_exchange_retries_frankfurter_before_success(monkeypatch):
     attempts = []
 

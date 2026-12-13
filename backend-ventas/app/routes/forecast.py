@@ -67,10 +67,14 @@ async def assistant(
                   "para", "con", "del", "las", "los", "una", "uno", "que", "quiero", "necesito",
                   "recomienda", "recomendar", "hola", "por", "favor", "vender", "disponible"}
     terms = [term for term in re.findall(r"[a-záéíóúñ0-9]+", payload.message.lower()) if term not in stop_words]
-    matches = [
-        item for item in catalog
-        if any(term in f"{item['nombre']} {item['sku']}".lower() for term in terms)
-    ]
+    matches = []
+    for item in catalog:
+        searchable = f"{item['nombre']} {item['sku']}".lower()
+        relevance = sum(term in searchable for term in terms)
+        if relevance:
+            matches.append((relevance, item))
+    matches.sort(key=lambda match: (-match[0], match[1]["nombre"].casefold()))
+    selected_products = [item for _, item in matches[:10]] or catalog[:10]
     context = {
         "catalogo": [
             {
@@ -78,14 +82,10 @@ async def assistant(
                 "precio": item["precio"],
                 "stock": item["stock"],
             }
-            for item in (matches[:30] if matches else catalog[:30])
+            for item in selected_products
         ],
         "productos_comprados_juntos": recommendations,
     }
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.gemini_model}:generateContent"
-    )
     body = {
         "system_instruction": {"parts": [{"text": CHAT_SYSTEM_PROMPT}]},
         "contents": [{"role": "user", "parts": [{
@@ -95,12 +95,42 @@ async def assistant(
     }
     try:
         async with httpx.AsyncClient(timeout=12.0) as client:
-            response = await client.post(
-                url,
-                headers={"x-goog-api-key": settings.gemini_api_key},
-                json=body,
-            )
-            response.raise_for_status()
+            models = [settings.gemini_model]
+            fallback_model = "gemini-3.8-flash"
+            if fallback_model not in models:
+                models.append(fallback_model)
+            for model in models:
+                url = (
+                    "https://generativelanguage.googleapis.com/v1beta/models/"
+                    f"{model}:generateContent"
+                )
+                try:
+                    response = await client.post(
+                        url,
+                        headers={"x-goog-api-key": settings.gemini_api_key},
+                        json=body,
+                    )
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    if model == models[-1]:
+                        raise
+                    logger.warning(
+                        "Gemini model %s falló con HTTP %s; intentando %s.",
+                        model,
+                        exc.response.status_code,
+                        fallback_model,
+                    )
+                    continue
+                except httpx.RequestError:
+                    if model == models[-1]:
+                        raise
+                    logger.warning(
+                        "No se pudo consultar Gemini model %s; intentando %s.",
+                        model,
+                        fallback_model,
+                    )
+                    continue
+                break
         answer = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
     except httpx.TimeoutException as exc:
         logger.warning("Gemini agotó el tiempo de respuesta.")
@@ -127,7 +157,7 @@ async def assistant(
         ) from exc
     except (KeyError, IndexError, TypeError) as exc:
         raise HTTPException(status_code=502, detail="Respuesta inválida del proveedor de IA.") from exc
-    return {"answer": answer, "model": settings.gemini_model}
+    return {"answer": answer, "model": model}
 
 
 @router.get("/replenishment")
