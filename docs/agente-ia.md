@@ -2,13 +2,13 @@
 
 ## A. Asistente conversacional de ventas
 
-- Proveedor: Gemini API; modelo configurable con `GEMINI_MODEL` (por defecto `gemini-3.8-flash`); clave solo en `GEMINI_API_KEY`, enviada por header `x-goog-api-key`.
+- Proveedores y modelos: Groq API como proveedor principal (modelo configurable con `GROQ_MODEL`, por defecto `llama-3.1-8b-instant`; clave en `GROQ_API_KEY`, header `Authorization: Bearer`); Gemini API como respaldo (modelo configurable con `GEMINI_MODEL`, por defecto `gemini-3.8-flash`; clave en `GEMINI_API_KEY`, header `x-goog-api-key`).
+- Resiliencia y fallback: si Groq falla o excede el timeout de 15s, se reintenta con Gemini. Si ambos proveedores fallan o exceden el tiempo, el sistema devuelve automáticamente una respuesta de respaldo con los productos reales del catálogo de PostgreSQL (nombre, precio, stock) y el aviso *"El asistente IA tardó demasiado; te muestro los datos del catálogo"*. Nunca se queda sin responder.
 - Prompt de sistema: «Eres el asistente de Omnimex para una tienda de abarrotes. Responde en español, de forma breve y útil (máximo 120 palabras). Usa únicamente los productos, precios, existencias e historial incluidos en el contexto; nunca inventes disponibilidad o precios. Sugiere venta cruzada solo cuando el historial la respalde. Si falta información, dilo.»
 - Entrada: `POST /api/ai/assistant` con `{ "message": "..." }`, JWT de Administrador o Vendedor.
-- Flujo: FastAPI obtiene hasta 30 productos mediante API interna y hasta 100 ventas recientes; calcula pares de productos que aparecen juntos; inyecta el contexto acotado y la pregunta a Gemini.
-- Salida: respuesta textual acotada y nombre de modelo. No se envían secretos al cliente.
-- Valor: ayuda al vendedor a comprobar disponibilidad y precio y a sugerir venta cruzada basada en datos, sin afirmar hechos fuera del catálogo.
-- Fallos: proveedor sin configurar → 503; timeout → 504; respuesta HTTP de error → 502 con su mensaje (`detail`), conectividad o estructura inesperada → 502 claro. La clave no se añade a la URL.
+- Flujo: búsqueda semántica/por términos en el catálogo de PostgreSQL (hasta los 10 productos más relevantes según la pregunta), análisis de historial de ventas conjuntas, y envío del contexto acotado al proveedor de IA activo.
+- Salida: respuesta textual acotada, nombre del proveedor/modelo que respondió (`model`), y opcionalmente datos del catálogo en fallback.
+- Valor: ayuda al vendedor a comprobar disponibilidad y precio en lenguaje natural y sugerir venta cruzada basada en datos reales, con alta disponibilidad garantizada por doble proveedor y fallback automático al catálogo.
 
 ## B. Agente predictivo de reabasto
 

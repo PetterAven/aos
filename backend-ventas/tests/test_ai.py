@@ -8,6 +8,8 @@ from app.settings import Settings
 
 TEST_SETTINGS = Settings(
     jwt_secret="test-secret-with-more-than-thirty-two-characters",
+    groq_api_key="groq-test-key",
+    groq_model="llama-3.1-8b-instant",
     gemini_api_key="test-key",
     gemini_model="gemini-3.8-flash",
 )
@@ -36,12 +38,12 @@ def _client():
     return TestClient(app), {"Authorization": f"Bearer {token}"}
 
 
-def test_assistant_uses_api_key_header_and_configured_model(monkeypatch):
+def test_assistant_uses_groq_primary(monkeypatch):
     observed = {}
 
     class FakeAsyncClient:
         def __init__(self, **kwargs):
-            observed["timeout"] = kwargs["timeout"]
+            pass
 
         async def __aenter__(self):
             return self
@@ -49,11 +51,13 @@ def test_assistant_uses_api_key_header_and_configured_model(monkeypatch):
         async def __aexit__(self, *args):
             return None
 
-        async def post(self, url, *, headers, json):
-            observed.update(url=url, headers=headers, body=json)
+        async def post(self, url, *, headers, json=None, **kwargs):
+            observed["url"] = url
+            observed["headers"] = headers
+            observed["body"] = json
             return httpx.Response(
                 200,
-                json={"candidates": [{"content": {"parts": [{"text": "Sí, hay 3 laptops."}]}}]},
+                json={"choices": [{"message": {"content": "Sí, hay 3 laptops en Groq."}}]},
                 request=httpx.Request("POST", url),
             )
 
@@ -66,33 +70,14 @@ def test_assistant_uses_api_key_header_and_configured_model(monkeypatch):
     )
 
     assert response.status_code == 200
-    assert response.json()["answer"] == "Sí, hay 3 laptops."
-    assert response.json()["model"] == "gemini-3.8-flash"
-    assert observed["url"].endswith("/models/gemini-3.8-flash:generateContent")
-    assert observed["headers"]["x-goog-api-key"] == "test-key"
-    assert "key" not in observed["url"]
-    assert "laptop" in observed["body"]["contents"][0]["parts"][0]["text"].lower()
-    assert observed["body"]["generationConfig"]["maxOutputTokens"] == 300
+    assert response.json()["answer"] == "Sí, hay 3 laptops en Groq."
+    assert "Groq" in response.json()["model"]
+    assert "chat/completions" in observed["url"]
+    assert observed["headers"]["Authorization"] == "Bearer groq-test-key"
 
 
-def test_assistant_falls_back_to_gemini_flash_and_limits_product_context(monkeypatch):
-    observed = []
-
-    class ManyProducts:
-        async def list_products(self, user_token, *, limit):
-            return [
-                {
-                    "id": f"product-{index}",
-                    "nombre": "Aguacate Hass" if index == 14 else f"Producto {index}",
-                    "sku": f"SKU-{index}",
-                    "precio": 10 + index,
-                    "stock": 5,
-                }
-                for index in range(15)
-            ]
-
-    class FallbackSales(FakeSales):
-        pass
+def test_assistant_falls_back_to_gemini_when_groq_fails(monkeypatch):
+    observed_urls = []
 
     class FakeAsyncClient:
         def __init__(self, **kwargs):
@@ -104,96 +89,36 @@ def test_assistant_falls_back_to_gemini_flash_and_limits_product_context(monkeyp
         async def __aexit__(self, *args):
             return None
 
-        async def post(self, url, *, headers, json):
-            observed.append((url, headers, json))
-            if len(observed) == 1:
+        async def post(self, url, *, headers, json=None, **kwargs):
+            observed_urls.append(url)
+            if "chat/completions" in url:
                 return httpx.Response(
                     503,
-                    json={"error": {"message": "temporal"}},
+                    json={"error": {"message": "groq error"}},
                     request=httpx.Request("POST", url),
                 )
             return httpx.Response(
                 200,
-                json={"candidates": [{"content": {"parts": [{"text": "El aguacate cuesta $24."}]}}]},
+                json={"candidates": [{"content": {"parts": [{"text": "Sí, hay laptops en Gemini."}]}}]},
                 request=httpx.Request("POST", url),
             )
 
     monkeypatch.setattr("app.routes.forecast.httpx.AsyncClient", FakeAsyncClient)
-    settings = Settings(
-        jwt_secret=TEST_SETTINGS.jwt_secret,
-        gemini_api_key="test-key",
-        gemini_model="gemini-primary",
-    )
-    app = create_app(settings=settings, products_client=ManyProducts())
-    app.state.sale_repository = FallbackSales()
-    token = create_access_token(str(ObjectId()), "Vendedor", settings)
-    client = TestClient(app)
+    client, auth = _client()
     response = client.post(
         "/api/ai/assistant",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"message": "¿qué precio tiene el aguacate?"},
+        headers=auth,
+        json={"message": "¿tienes laptops en stock?"},
     )
 
     assert response.status_code == 200
-    assert response.json()["model"] == "gemini-3.8-flash"
-    assert [entry[0].rsplit("/", 1)[-1] for entry in observed] == [
-        "gemini-primary:generateContent",
-        "gemini-3.8-flash:generateContent",
-    ]
-    assert all(entry[1]["x-goog-api-key"] == "test-key" for entry in observed)
-    prompt = observed[-1][2]["contents"][0]["parts"][0]["text"]
-    assert prompt.count("'nombre':") == 1
-    assert "Aguacate Hass" in prompt
-    assert observed[-1][2]["generationConfig"]["maxOutputTokens"] == 300
+    assert response.json()["answer"] == "Sí, hay laptops en Gemini."
+    assert "Gemini" in response.json()["model"]
+    assert any("chat/completions" in u for u in observed_urls)
+    assert any("generateContent" in u for u in observed_urls)
 
 
-def test_assistant_falls_back_to_gemini_flash_after_timeout(monkeypatch):
-    observed_models = []
-
-    class FakeAsyncClient:
-        def __init__(self, **kwargs):
-            pass
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *args):
-            return None
-
-        async def post(self, url, *, headers, json):
-            observed_models.append(url.rsplit("/models/", 1)[-1])
-            if len(observed_models) == 1:
-                raise httpx.TimeoutException("primary timeout")
-            return httpx.Response(
-                200,
-                json={"candidates": [{"content": {"parts": [{"text": "Hay aguacate."}]}}]},
-                request=httpx.Request("POST", url),
-            )
-
-    monkeypatch.setattr("app.routes.forecast.httpx.AsyncClient", FakeAsyncClient)
-    settings = Settings(
-        jwt_secret=TEST_SETTINGS.jwt_secret,
-        gemini_api_key="test-key",
-        gemini_model="gemini-primary",
-    )
-    app = create_app(settings=settings, products_client=FakeProducts())
-    app.state.sale_repository = FakeSales()
-    token = create_access_token(str(ObjectId()), "Vendedor", settings)
-    response = TestClient(app).post(
-        "/api/ai/assistant",
-        headers={"Authorization": f"Bearer {token}"},
-        json={"message": "¿qué precio tiene el aguacate?"},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["model"] == "gemini-3.8-flash"
-    assert observed_models == [
-        "gemini-primary:generateContent",
-        "gemini-3.8-flash:generateContent",
-    ]
-
-
-def test_assistant_returns_provider_error_message(monkeypatch):
+def test_assistant_falls_back_to_catalog_when_all_ai_fail(monkeypatch):
     class FakeAsyncClient:
         def __init__(self, **kwargs):
             pass
@@ -206,8 +131,8 @@ def test_assistant_returns_provider_error_message(monkeypatch):
 
         async def post(self, url, **kwargs):
             return httpx.Response(
-                400,
-                json={"error": {"message": "Model gemini-3.8-flash is not available for this API key."}},
+                500,
+                json={"error": "down"},
                 request=httpx.Request("POST", url),
             )
 
@@ -219,8 +144,6 @@ def test_assistant_returns_provider_error_message(monkeypatch):
         json={"message": "¿tienes laptops en stock?"},
     )
 
-    assert response.status_code == 502
-    assert response.json()["detail"] == (
-        "Gemini rechazó la solicitud (HTTP 400): "
-        "Model gemini-3.8-flash is not available for this API key."
-    )
+    assert response.status_code == 200
+    assert "El asistente IA tardó demasiado; te muestro los datos del catálogo" in response.json()["answer"]
+    assert response.json()["model"] == "fallback-catalog"

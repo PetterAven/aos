@@ -104,7 +104,7 @@ export default function App() {
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [question, setQuestion] = useState("");
-  const [answer, setAnswer] = useState("");
+  const [chatMessages, setChatMessages] = useState<{ role: "user" | "assistant"; text: string; model?: string }[]>([]);
   const [assistantLoading, setAssistantLoading] = useState(false);
   const [productDraft, setProductDraft] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
@@ -220,12 +220,39 @@ export default function App() {
   }
 
   async function ask() {
-    setError(""); setAnswer(""); setAssistantLoading(true);
+    if (!question.trim()) return;
+    const q = question;
+    setQuestion("");
+    const nextMsgs = [...chatMessages, { role: "user" as const, text: q }];
+    setChatMessages(nextMsgs);
+    setError("");
+    setAssistantLoading(true);
     try {
-      const result = await request<any>(SALES_API, "/api/ai/assistant", token, { method: "POST", body: JSON.stringify({ message: question }) });
-      setAnswer(result.answer);
-    } catch (issue) { setError((issue as Error).message); }
-    finally { setAssistantLoading(false); }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 25000);
+      const response = await fetch(`${SALES_API}/api/ai/assistant`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ message: q }),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      if (!response.ok) {
+        const body = await response.json().catch(() => undefined);
+        throw new Error(apiErrorMessage(body, response.status));
+      }
+      const result = await response.json();
+      setChatMessages([...nextMsgs, { role: "assistant", text: result.answer, model: result.model || "IA" }]);
+    } catch (issue) {
+      const errMessage = (issue as Error).name === "AbortError" ? "La solicitud tardó demasiado (timeout de 25s)." : (issue as Error).message;
+      setChatMessages([...nextMsgs, { role: "assistant", text: `Error: ${errMessage}`, model: "error" }]);
+      setError(errMessage);
+    } finally {
+      setAssistantLoading(false);
+    }
   }
 
   async function loadForecast() {
@@ -281,10 +308,20 @@ export default function App() {
         </View>)}
         {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Venta actual · {displayPrice(total)}</Text><Button title="Registrar venta" onPress={submitSale} disabled={!total} /></View>}
         {role === "Administrador" && <View style={styles.card}><Text style={styles.heading}>{editingProduct ? "Editar producto" : "Nuevo producto"}</Text>{(["nombre", "sku", "precio", "stock", "categoria_id", "proveedor_id"] as const).map((key) => <Field key={key} placeholder={key} value={productDraft[key]} onChangeText={(value) => setProductDraft({ ...productDraft, [key]: value })} />)}<Button title="Guardar producto" onPress={saveProduct} /></View>}
-        {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Asistente de ventas</Text><Field placeholder="¿Qué producto combina con el café?" value={question} onChangeText={setQuestion} /><Button title={assistantLoading ? "Consultando…" : "Preguntar"} onPress={ask} disabled={assistantLoading} />{assistantLoading && <Text style={styles.muted} accessibilityRole="progressbar">Consultando…</Text>}{!!answer && <Text style={styles.answer}>{answer}</Text>}</View>}
+        {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Asistente de ventas inteligente</Text>
+          {chatMessages.map((msg, i) => (
+            <View key={i} style={[styles.chatBubble, msg.role === "user" ? styles.chatUser : styles.chatAssistant, msg.model === "error" && styles.chatError]}>
+              <Text style={styles.chatSender}>{msg.role === "user" ? "Tú" : `Asistente (${msg.model || "IA"})`}</Text>
+              <Text style={styles.chatText}>{msg.text}</Text>
+            </View>
+          ))}
+          {assistantLoading && <View style={[styles.chatBubble, styles.chatAssistant]}><Text style={styles.muted}>Consultando…</Text></View>}
+          <Field placeholder="¿Qué producto combina con el café?" value={question} onChangeText={setQuestion} />
+          <Button title={assistantLoading ? "Consultando…" : "Preguntar"} onPress={ask} disabled={assistantLoading} />
+        </View>}
         <View style={styles.card}><Text style={styles.heading}>Servicios externos</Text><Button title={exchangeLoading ? "Consultando…" : "Consultar tipo de cambio MXN"} secondary onPress={getExchange} disabled={exchangeLoading} />{!!exchange && <><Text style={styles.muted}>MXN {exchange.rates.MXN?.toFixed(4)} · USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)}</Text><Text style={styles.muted}>Fecha de cotización: {exchange.date}</Text></>}<Field placeholder="Latitud" keyboardType="decimal-pad" value={latitude} onChangeText={setLatitude} /><Field placeholder="Longitud" keyboardType="decimal-pad" value={longitude} onChangeText={setLongitude} /><Button title="Consultar clima" secondary onPress={getWeather} />{!!weather && <Text style={styles.muted}>{weather.temperature_2m}° · humedad {weather.relative_humidity_2m}%</Text>}</View>
       </ScrollView>}
-      {view === "ventas" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Ventas recientes</Text>{sales.map((sale) => <View key={sale.id} style={styles.card}><Text style={styles.productName}>{formatPrice(sale.total)} · {sale.estado}</Text><Text style={styles.muted}>{new Date(sale.fecha).toLocaleString()} · {sale.items.map((item) => `${item.nombre} ×${item.cantidad}`).join(", ")}</Text></View>)}</ScrollView>}
+      {view === "ventas" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Ventas recientes</Text>{sales.map((sale: any) => <View key={sale.id} style={styles.card}><Text style={styles.productName}>{formatPrice(sale.total)} · {sale.estado}</Text><Text style={styles.muted}>{new Date(sale.fecha).toLocaleString()} · Vendedor: {sale.vendedor_nombre || users.find((u: any) => u.id === sale.vendedor_id)?.nombre || sale.vendedor_id}</Text><Text style={styles.muted}>{sale.items.map((item: any) => `${item.nombre} ×${item.cantidad}`).join(", ")}</Text></View>)}</ScrollView>}
       {view === "reportes" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Reportes PDF y Excel</Text>{["sales", "inventory", "top-products", "sales-by-vendor"].map((kind) => <View key={kind} style={styles.card}><Text style={styles.productName}>{kind}</Text><View style={styles.row}><Button title="PDF" onPress={() => downloadReport("pdf", kind)} /><Button title="Excel" secondary onPress={() => downloadReport("xlsx", kind)} /></View></View>)}</ScrollView>}
       {view === "admin" && role === "Administrador" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Administración</Text>
         <View style={styles.card}><Text style={styles.productName}>Usuarios y roles</Text>{(["nombre", "email", "password", "role"] as const).map((key) => <Field key={key} placeholder={key} secureTextEntry={key === "password"} value={userDraft[key]} onChangeText={(value) => setUserDraft({ ...userDraft, [key]: value } as typeof userDraft)} />)}<Button title="Crear usuario" onPress={createUser} />
@@ -337,6 +374,12 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.5 },
   error: { color: "#9f3232", backgroundColor: "#fff0ef", padding: 10, borderRadius: 8 },
   answer: { color: "#245e7b", lineHeight: 20, backgroundColor: "#eff7fa", padding: 12, borderRadius: 8 },
+  chatBubble: { backgroundColor: "#eef6fa", padding: 10, borderRadius: 8, marginVertical: 4, gap: 4 },
+  chatUser: { backgroundColor: "#e8f0f5", alignSelf: "flex-end" },
+  chatAssistant: { backgroundColor: "#eef6fa", alignSelf: "flex-start", borderLeftWidth: 3, borderLeftColor: "#3481aa" },
+  chatError: { backgroundColor: "#fff0ef", borderLeftColor: "#9f3232" },
+  chatSender: { fontSize: 10, fontWeight: "700", color: "#50687a", textTransform: "uppercase" },
+  chatText: { color: "#172d40", fontSize: 13, lineHeight: 18 },
   row: { flexDirection: "row", gap: 8 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   userRow: { flexDirection: "row", gap: 6, alignItems: "center", borderTopWidth: 1, borderTopColor: "#edf2f5", paddingTop: 9 },

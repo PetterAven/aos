@@ -85,6 +85,7 @@ async def create_sale(
     document = {
         "_id": sale_id,
         "vendedor_id": str(seller["_id"]),
+        "vendedor_nombre": seller.get("nombre", str(seller["_id"])),
         "items": product_details,
         "total": float(total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         "fecha": datetime.now(timezone.utc),
@@ -128,6 +129,7 @@ async def list_sales(
     limit: int = Query(default=100, ge=1, le=500),
     user=Depends(require_roles("Administrador", "Vendedor", "Consultor")),
     sales=Depends(get_sale_repository),
+    request: Request = None,
 ):
     filters = {
         "vendedor_id": vendedor_id,
@@ -140,4 +142,18 @@ async def list_sales(
     if user["role"] == "Vendedor":
         filters["vendedor_id"] = user["id"]
     records = await sales.list(filters, limit=limit)
-    return {"data": [public_sale(record) for record in records]}
+    user_ids = []
+    for record in records:
+        vid = record.get("vendedor_id")
+        if vid and ObjectId.is_valid(vid) and vid not in user_ids:
+            user_ids.append(ObjectId(vid))
+    user_names = {}
+    if user_ids and request and hasattr(request.app.state, "database"):
+        user_docs = await request.app.state.database["users"].find({"_id": {"$in": user_ids}}).to_list(length=len(user_ids))
+        user_names = {str(u["_id"]): u["nombre"] for u in user_docs}
+    data = []
+    for record in records:
+        pub = public_sale(record)
+        pub["vendedor_nombre"] = user_names.get(pub["vendedor_id"], pub.get("vendedor_nombre", pub["vendedor_id"]))
+        data.append(pub)
+    return {"data": data}

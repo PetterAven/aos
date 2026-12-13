@@ -39,8 +39,6 @@ async def assistant(
     sales=Depends(get_sale_repository),
 ):
     settings = request.app.state.settings
-    if not settings.gemini_api_key:
-        raise HTTPException(status_code=503, detail="GEMINI_API_KEY no está configurada.")
     token = request.headers.get("Authorization", "").partition(" ")[2]
     try:
         catalog = await products.list_products(token, limit=500)
@@ -86,78 +84,77 @@ async def assistant(
         ],
         "productos_comprados_juntos": recommendations,
     }
-    body = {
-        "system_instruction": {"parts": [{"text": CHAT_SYSTEM_PROMPT}]},
-        "contents": [{"role": "user", "parts": [{
-            "text": f"Contexto fiable de Omnimex:\n{context}\n\nPregunta: {payload.message}"
-        }]}],
-        "generationConfig": {"maxOutputTokens": 300, "temperature": 0.3},
-    }
-    try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            models = [settings.gemini_model]
-            fallback_model = "gemini-3.8-flash"
-            if fallback_model not in models:
-                models.append(fallback_model)
-            for model in models:
-                url = (
-                    "https://generativelanguage.googleapis.com/v1beta/models/"
-                    f"{model}:generateContent"
-                )
+
+    user_prompt = f"Contexto fiable de Omnimex:\n{context}\n\nPregunta: {payload.message}"
+    answer = None
+    used_model = None
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        # Try Groq first if key exists
+        if settings.groq_api_key:
+            groq_models = [settings.groq_model, "llama-3.1-8b-instant", "llama-3.3-70b-versatile"]
+            seen = set()
+            unique_groq = [m for m in groq_models if not (m in seen or seen.add(m))]
+            for g_model in unique_groq:
                 try:
-                    response = await client.post(
-                        url,
+                    resp = await client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {settings.groq_api_key}"},
+                        json={
+                            "model": g_model,
+                            "messages": [
+                                {"role": "system", "content": CHAT_SYSTEM_PROMPT},
+                                {"role": "user", "content": user_prompt}
+                            ],
+                            "max_tokens": 300,
+                            "temperature": 0.3,
+                        },
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        answer = data["choices"][0]["message"]["content"].strip()
+                        used_model = f"Groq ({g_model})"
+                        break
+                    else:
+                        logger.warning("Groq model %s failed with HTTP %s", g_model, resp.status_code)
+                except Exception as exc:
+                    logger.warning("Groq request error with model %s: %s", g_model, exc)
+                    continue
+
+        # Try Gemini if Groq did not answer
+        if not answer and settings.gemini_api_key:
+            gemini_body = {
+                "system_instruction": {"parts": [{"text": CHAT_SYSTEM_PROMPT}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": {"maxOutputTokens": 300, "temperature": 0.3},
+            }
+            gemini_models = [settings.gemini_model, "gemini-3.8-flash"]
+            seen_g = set()
+            unique_gemini = [m for m in gemini_models if not (m in seen_g or seen_g.add(m))]
+            for g_model in unique_gemini:
+                try:
+                    resp = await client.post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{g_model}:generateContent",
                         headers={"x-goog-api-key": settings.gemini_api_key},
-                        json=body,
+                        json=gemini_body,
                     )
-                    response.raise_for_status()
-                except httpx.HTTPStatusError as exc:
-                    if model == models[-1]:
-                        raise
-                    logger.warning(
-                        "Gemini model %s falló con HTTP %s; intentando %s.",
-                        model,
-                        exc.response.status_code,
-                        fallback_model,
-                    )
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        answer = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                        used_model = f"Gemini ({g_model})"
+                        break
+                    else:
+                        logger.warning("Gemini model %s failed with HTTP %s", g_model, resp.status_code)
+                except Exception as exc:
+                    logger.warning("Gemini request error with model %s: %s", g_model, exc)
                     continue
-                except httpx.RequestError:
-                    if model == models[-1]:
-                        raise
-                    logger.warning(
-                        "No se pudo consultar Gemini model %s; intentando %s.",
-                        model,
-                        fallback_model,
-                    )
-                    continue
-                break
-        answer = response.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-    except httpx.TimeoutException as exc:
-        logger.warning("Gemini agotó el tiempo de respuesta.")
-        raise HTTPException(
-            status_code=504,
-            detail="Gemini no respondió dentro de 12 segundos; intenta nuevamente.",
-        ) from exc
-    except httpx.HTTPStatusError as exc:
-        provider_message = _provider_error_message(exc.response)
-        logger.warning(
-            "Gemini respondió HTTP %s: %s",
-            exc.response.status_code,
-            provider_message,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail=f"Gemini rechazó la solicitud (HTTP {exc.response.status_code}): {provider_message}",
-        ) from exc
-    except httpx.RequestError as exc:
-        logger.warning("No se pudo conectar con Gemini: %s", exc)
-        raise HTTPException(
-            status_code=502,
-            detail="No se pudo conectar con Gemini; revisa la conectividad del proveedor e intenta nuevamente.",
-        ) from exc
-    except (KeyError, IndexError, TypeError) as exc:
-        raise HTTPException(status_code=502, detail="Respuesta inválida del proveedor de IA.") from exc
-    return {"answer": answer, "model": model}
+
+    if not answer:
+        catalog_summary = ", ".join([f"{p['nombre']} (${p['precio']}, stock: {p['stock']})" for p in selected_products[:5]])
+        answer = f"El asistente IA tardó demasiado; te muestro los datos del catálogo: {catalog_summary}."
+        used_model = "fallback-catalog"
+
+    return {"answer": answer, "model": used_model}
 
 
 @router.get("/replenishment")

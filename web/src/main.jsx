@@ -9,19 +9,31 @@ const SALES_API = import.meta.env.VITE_SALES_API_URL || "";
 
 async function api(base, path, token, options = {}) {
   if (!base) throw new Error("Configura la URL del backend en las variables VITE_*.");
-  const response = await fetch(`${base}${path}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 25000);
+  try {
+    const response = await fetch(`${base}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...options.headers
+      }
+    });
+    clearTimeout(timeoutId);
+    if (!response.ok) {
+      const body = await response.json().catch(() => undefined);
+      throw new Error(apiErrorMessage(body, response.status));
     }
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => undefined);
-    throw new Error(apiErrorMessage(body, response.status));
+    return response.status === 204 ? null : response.json();
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err.name === "AbortError") {
+      throw new Error("La solicitud tardó demasiado (timeout de 25s).");
+    }
+    throw err;
   }
-  return response.status === 204 ? null : response.json();
 }
 
 async function listAllProducts(token, search) {
@@ -76,8 +88,8 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [cart, setCart] = useState({});
   const [message, setMessage] = useState("");
+  const [chatMessages, setChatMessages] = useState([]);
   const [chatText, setChatText] = useState("");
-  const [chatAnswer, setChatAnswer] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
   const [exchangeLoading, setExchangeLoading] = useState(false);
   const [forecast, setForecast] = useState([]);
@@ -223,11 +235,21 @@ function App() {
   }
 
   async function askAssistant(event) {
-    event.preventDefault(); setChatAnswer(""); setError(""); setChatLoading(true);
+    event.preventDefault();
+    if (!chatText.trim()) return;
+    const questionText = chatText;
+    setChatText("");
+    const nextMessages = [...chatMessages, { role: "user", text: questionText }];
+    setChatMessages(nextMessages);
+    setChatLoading(true);
+    setError("");
     try {
-      const result = await api(SALES_API, "/api/ai/assistant", token, { method: "POST", body: JSON.stringify({ message: chatText }) });
-      setChatAnswer(result.answer);
-    } catch (issue) { setError(issue.message); }
+      const result = await api(SALES_API, "/api/ai/assistant", token, { method: "POST", body: JSON.stringify({ message: questionText }) });
+      setChatMessages([...nextMessages, { role: "assistant", text: result.answer, model: result.model || "Groq / Gemini" }]);
+    } catch (issue) {
+      setChatMessages([...nextMessages, { role: "assistant", text: issue.message, model: "error" }]);
+      setError(issue.message);
+    }
     finally { setChatLoading(false); }
   }
 
@@ -308,14 +330,24 @@ function App() {
             {weather?.current && <p className="weather-reading">{weather.current.temperature_2m}° {weather.current_units?.temperature_2m} · humedad {weather.current.relative_humidity_2m}%</p>}
           </section>
         </div>
-        {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">GEMINI FLASH</p><h2>Asistente de ventas</h2></div></div>
-          <form className="search-row" onSubmit={askAssistant}><input placeholder="Ej. ¿Qué puedo vender con el café?" value={chatText} onChange={(e) => setChatText(e.target.value)} required /><button className="primary" disabled={chatLoading}>{chatLoading ? "Consultando…" : "Preguntar"}</button></form>{chatLoading && <p className="muted" role="status" aria-live="polite">Consultando…</p>}{chatAnswer && <p className="assistant-answer" role="status">{chatAnswer}</p>}
+        {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ASISTENTE IA</p><h2>Asistente de ventas inteligente</h2></div></div>
+          <div className="chat-box">
+            {chatMessages.map((msg, idx) => (
+              <div key={idx} className={`chat-bubble ${msg.role} ${msg.model === "error" ? "error" : ""}`}>
+                <strong>{msg.role === "user" ? "Tú" : `Asistente (${msg.model || "IA"})`}</strong>
+                <p>{msg.text}</p>
+              </div>
+            ))}
+            {chatLoading && <div className="chat-bubble assistant"><p className="muted" role="status">Consultando…</p></div>}
+          </div>
+          <form className="search-row" onSubmit={askAssistant}><input placeholder="Ej. ¿Qué puedo vender con el café?" value={chatText} onChange={(e) => setChatText(e.target.value)} required /><button className="primary" disabled={chatLoading}>{chatLoading ? "Consultando…" : "Preguntar"}</button></form>
+          {chatLoading && <p className="muted" role="status" aria-live="polite">Consultando…</p>}
         </section>}
         {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">AGENTE PREDICTIVO</p><h2>Reabasto recomendado</h2></div><button className="secondary" onClick={loadForecast}>Analizar demanda</button></div>
           <div className="forecast-list">{forecast.map((item) => <div className="forecast-row" key={item.producto_id}><div><strong>{item.nombre}</strong><span>{item.unidades_vendidas} unidades en 30 días · {item.dias_hasta_agotarse ?? "—"} días de stock</span></div><div className="bar-track"><span style={{ width: `${Math.min(100, 100 / Math.max(1, item.dias_hasta_agotarse || 1))}%` }} /></div><em>{item.recomendacion}</em></div>)}{!forecast.length && <p className="muted">Ejecuta el análisis para ver riesgo de agotamiento.</p>}</div>
         </section>}
         <section className="panel"><div className="section-heading"><div><p className="eyebrow">HISTORIAL</p><h2>Ventas recientes</h2></div><button className="secondary" onClick={loadSales}>Actualizar</button></div>
-          <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Vendedor</th><th>Artículos</th><th>Total</th><th>Estado</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{new Date(sale.fecha).toLocaleString("es-MX")}</td><td>{sale.vendedor_id}</td><td>{sale.items.map((item) => `${item.nombre} × ${item.cantidad}`).join(", ")}</td><td>{displayCurrency(sale.total)}</td><td>{sale.estado}</td></tr>)}{!sales.length && <tr><td colSpan="5" className="muted">Aún no hay ventas.</td></tr>}</tbody></table></div>
+          <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Vendedor</th><th>Artículos</th><th>Total</th><th>Estado</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{new Date(sale.fecha).toLocaleString("es-MX")}</td><td>{sale.vendedor_nombre || users.find(u => u.id === sale.vendedor_id)?.nombre || sale.vendedor_id}</td><td>{sale.items.map((item) => `${item.nombre} × ${item.cantidad}`).join(", ")}</td><td>{displayCurrency(sale.total)}</td><td>{sale.estado}</td></tr>)}{!sales.length && <tr><td colSpan="5" className="muted">Aún no hay ventas.</td></tr>}</tbody></table></div>
         </section>
         {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ADMINISTRACIÓN</p><h2>Usuarios y roles</h2></div></div>
           <form className="product-form" onSubmit={createUser}><input placeholder="Nombre" required value={newUser.nombre} onChange={(e) => setNewUser({ ...newUser, nombre: e.target.value })} /><input type="email" placeholder="Correo" required value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /><input type="password" placeholder="Contraseña (mín. 10)" minLength="10" required value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /><select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}><option value="Administrador">Administrador</option><option value="Vendedor">Vendedor</option><option value="Consultor">Consultor</option></select><button className="primary">Crear usuario</button></form>

@@ -119,6 +119,7 @@ def public_sale(document: dict) -> dict:
     return {
         "id": str(document["_id"]),
         "vendedor_id": document["vendedor_id"],
+        "vendedor_nombre": document.get("vendedor_nombre", document["vendedor_id"]),
         "items": document["items"],
         "total": document["total"],
         "fecha": document["fecha"],

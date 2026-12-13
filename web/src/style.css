@@ -85,6 +85,14 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .notice.error { color: #9f3232; background: #fff0ef; }
 .notice.success { color: #17613c; background: #eaf7ef; }
 
+.chat-box { display: grid; gap: 10px; max-height: 350px; overflow-y: auto; margin-bottom: 14px; padding: 4px; }
+.chat-bubble { padding: 12px 15px; border-radius: 12px; max-width: 85%; display: grid; gap: 4px; }
+.chat-bubble.user { background: #e8f0f5; margin-left: auto; border-bottom-right-radius: 3px; }
+.chat-bubble.assistant { background: #eef6fa; border-left: 3px solid #3481aa; margin-right: auto; border-bottom-left-radius: 3px; }
+.chat-bubble.error { background: #fff0ef; border-left: 3px solid #9f3232; color: #9f3232; }
+.chat-bubble strong { font-size: 11px; color: #50687a; text-transform: uppercase; letter-spacing: .05em; }
+.chat-bubble p { margin: 0; line-height: 1.5; color: #172d40; }
+
 @media (max-width: 760px) {
   .topbar { height: auto; padding: 14px 20px; align-items: flex-start; }
   .profile { align-items: flex-end; flex-direction: column; gap: 7px; }

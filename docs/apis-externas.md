@@ -29,9 +29,11 @@
 - Uso: `GET /api/external/weather`, widget del dashboard web y móvil; el usuario proporciona coordenadas para evitar asumir una ubicación.
 - Errores: timeout de 5 s → HTTP 504; respuesta de red/proveedor inválida → HTTP 502; coordenadas inválidas → HTTP 422.
 
-## IA conversacional — Gemini API
+## IA conversacional — Groq API (Principal) y Gemini API (Respaldo)
 
-El asistente consume `https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`. La clave se recibe de `GEMINI_API_KEY`, nunca desde el cliente, y se envía en el header `x-goog-api-key` (no en la URL). El modelo se configura con `GEMINI_MODEL` (por defecto `gemini-3.8-flash`). Límite de salida: 300 tokens; timeout: 12 s. Timeout → HTTP 504; rechazo HTTP del proveedor → HTTP 502 con estado y mensaje informado por Gemini; error de conexión → HTTP 502 claro; respuesta malformada → HTTP 502. Consulte [agente-ia.md](./agente-ia.md).
+- Groq API (Principal): consume `https://api.groq.com/openai/v1/chat/completions` con API compatible con OpenAI. La clave se recibe de `GROQ_API_KEY`, nunca desde el cliente, y se envía en el header `Authorization: Bearer`. Modelo por defecto: `llama-3.1-8b-instant` (configurable con `GROQ_MODEL`). Límite de salida: 300 tokens; timeout: 15 s.
+- Gemini API (Respaldo): consume `https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`. La clave se recibe de `GEMINI_API_KEY` y se envía en el header `x-goog-api-key`. Modelo por defecto: `gemini-3.8-flash` (configurable con `GEMINI_MODEL`). Timeout: 15 s.
+- Fallback automático: Si Groq falla o excede el tiempo, se conmuta a Gemini. Si ambos proveedores fallan o exceden el timeout, se devuelve automáticamente una respuesta con productos reales de PostgreSQL y el aviso *"El asistente IA tardó demasiado; te muestro los datos del catálogo"*. Nunca se queda sin responder (HTTP 200). Consulte [agente-ia.md](./agente-ia.md).
 
 ## Verificación observada
 
