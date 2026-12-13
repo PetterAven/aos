@@ -47,3 +47,14 @@ Estado actualizado durante la auditoría solicitada. El código y los manifiesto
 | F6 | Documentación y despliegue preparados | URLs cloud y logo proporcionado |
 
 Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
+
+## Actualización 2026-12-13
+
+- Clima automático por geolocalización en web y móvil, con fallback a Querétaro y actualización cada 10 minutos.
+- Tipo de cambio consultado al cargar y mostrado en MXN, USD y EUR con fecha de cotización.
+- Catálogo mantenido en exactamente 200 productos, incluyendo Aguacate, Jitomate, Limón, Cebolla, Plátano y Manzana por kilo.
+- Endpoint `GET /api/products/sku/:sku` disponible para los tres roles.
+- Escáner móvil con Expo Camera, permisos, prevención de lecturas repetidas y controles de cantidad para venta.
+- Impresión web de códigos QR por producto con PDF y logo.
+- Diseño con paleta Omnimex, chips de stock, tarjetas de resumen, skeletons y navegación móvil por pestañas.
+- Validación: backend-productos 15 pruebas pasan; backend-ventas 20 pruebas pasan; web 6 pruebas y build pasan; móvil typecheck y export Android pasan.

@@ -50,6 +50,20 @@ class ProductRepository {
     return result.rows[0] || null;
   }
 
+  async getBySku(sku) {
+    const result = await this.pool.query(
+      `SELECT p.id, p.nombre, p.sku, p.precio, p.stock, p.categoria_id,
+              c.nombre AS categoria, p.proveedor_id, s.nombre AS proveedor,
+              p.created_at, p.updated_at
+       FROM productos p
+       JOIN categorias c ON c.id = p.categoria_id
+       JOIN proveedores s ON s.id = p.proveedor_id
+       WHERE p.sku = $1`,
+      [sku]
+    );
+    return result.rows[0] || null;
+  }
+
   async listCategories() {
     const result = await this.pool.query(
       "SELECT id, nombre, descripcion FROM categorias ORDER BY nombre"

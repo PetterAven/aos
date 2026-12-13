@@ -23,6 +23,12 @@ class ProductService {
     return product;
   }
 
+  async getBySku(sku) {
+    const product = await this.products.getBySku(sku);
+    if (!product) throw new HttpError(404, "Producto no encontrado.");
+    return product;
+  }
+
   create(product) {
     return this.products.create(product);
   }

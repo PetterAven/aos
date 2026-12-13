@@ -57,6 +57,11 @@ function createProductRouter({ productService, authenticate, authorize, authoriz
     res.json({ data: await productService.listSuppliers() });
   }));
 
+  router.get("/sku/:sku", authorize("Administrador", "Vendedor", "Consultor"), asyncHandler(async (req, res) => {
+    const sku = z.string().trim().min(1).max(64).parse(req.params.sku);
+    res.json({ data: await productService.getBySku(sku) });
+  }));
+
   router.get("/:id", authorize("Administrador", "Vendedor", "Consultor"), asyncHandler(async (req, res) => {
     const id = parseOrThrow(uuid, req.params.id, "Identificador de producto inválido.");
     res.json({ data: await productService.get(id) });

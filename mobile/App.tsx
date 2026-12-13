@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -10,8 +10,11 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  Vibration,
   View,
 } from "react-native";
+import * as Location from "expo-location";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
@@ -19,7 +22,7 @@ const PRODUCTS_API = process.env.EXPO_PUBLIC_PRODUCTS_API_URL || "";
 const SALES_API = process.env.EXPO_PUBLIC_SALES_API_URL || "";
 type Role = "Administrador" | "Vendedor" | "Consultor";
 type User = { id: string; nombre: string; email: string; role: Role };
-type DashboardTab = "catalogo" | "ventas" | "reportes" | "admin";
+type DashboardTab = "inicio" | "catalogo" | "escanear" | "ventas" | "asistente" | "reportes" | "admin";
 type Product = { id: string; nombre: string; sku: string; precio: number; stock: number; categoria_id: string; proveedor_id: string; categoria?: string };
 type Sale = { id: string; fecha: string; total: number; vendedor_id: string; estado: string; items: { nombre: string; cantidad: number }[] };
 type Session = { access_token: string; user: User };
@@ -101,15 +104,22 @@ export default function App() {
   const [exchange, setExchange] = useState<{ rates: Record<string, number>; date: string } | null>(null);
   const [exchangeLoading, setExchangeLoading] = useState(false);
   const [weather, setWeather] = useState<any>(null);
-  const [latitude, setLatitude] = useState("");
-  const [longitude, setLongitude] = useState("");
+  const [weatherNotice, setWeatherNotice] = useState("");
+  const [weatherLocation, setWeatherLocation] = useState("");
+  const [weatherUpdated, setWeatherUpdated] = useState<Date | null>(null);
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
+  const [scannedProduct, setScannedProduct] = useState<Product | null>(null);
+  const [scanQuantity, setScanQuantity] = useState(1);
+  const [scanMessage, setScanMessage] = useState("");
+  const [scanPaused, setScanPaused] = useState(false);
+  const lastScanRef = useRef<{ code: string; time: number }>({ code: "", time: 0 });
   const [question, setQuestion] = useState("");
   const [chatMessages, setChatMessages] = useState<{ role: "user" | "assistant"; text: string; model?: string }[]>([]);
   const [assistantLoading, setAssistantLoading] = useState(false);
   const [productDraft, setProductDraft] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
   const [editingProduct, setEditingProduct] = useState<string | null>(null);
   const [userDraft, setUserDraft] = useState({ nombre: "", email: "", password: "", role: "Vendedor" as Role });
-  const [view, setView] = useState<"catalogo" | "ventas" | "reportes" | "admin">("catalogo");
+  const [view, setView] = useState<DashboardTab>("inicio");
   const [currency, setCurrency] = useState<"MXN" | "USD" | "EUR">("MXN");
   const token = session?.access_token;
   const role = session?.user.role;
@@ -117,7 +127,7 @@ export default function App() {
     const product = products.find((item) => item.id === id);
     return sum + Number(product?.precio || 0) * quantity;
   }, 0), [cart, products]);
-  const tabs: DashboardTab[] = ["catalogo", "ventas"];
+  const tabs: DashboardTab[] = ["inicio", "catalogo", "escanear", "ventas", "asistente"];
   if (role === "Administrador" || role === "Consultor") tabs.push("reportes");
   if (role === "Administrador") tabs.push("admin");
   const exchangeRate = currency === "MXN" ? 1 : exchange?.rates[currency];
@@ -154,6 +164,36 @@ export default function App() {
   }
 
   useEffect(() => { refresh(); }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    getExchange();
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    async function refreshWeather() {
+      try {
+        const permission = await Location.getForegroundPermissionsAsync();
+        let granted = permission.granted;
+        if (!granted) {
+          const requested = await Location.requestForegroundPermissionsAsync();
+          granted = requested.granted;
+        }
+        if (!granted) {
+          if (active) await getWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro");
+          return;
+        }
+        const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+        if (active) await getWeather(position.coords.latitude, position.coords.longitude);
+      } catch {
+        if (active) await getWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro");
+      }
+    }
+    refreshWeather();
+    const interval = setInterval(refreshWeather, 10 * 60 * 1000);
+    return () => { active = false; clearInterval(interval); };
+  }, [token]);
 
   async function submitSale() {
     const items = Object.entries(cart).filter(([, quantity]) => quantity > 0).map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
@@ -212,11 +252,48 @@ export default function App() {
     finally { setExchangeLoading(false); }
   }
 
-  async function getWeather() {
+  async function getWeather(latitude: number, longitude: number, notice = "") {
     try {
       const result = await request<any>(SALES_API, `/api/external/weather?latitude=${latitude}&longitude=${longitude}`, token);
       setWeather(result.current);
+      setWeatherLocation(`${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+      setWeatherNotice(notice);
+      setWeatherUpdated(new Date());
     } catch (issue) { setError((issue as Error).message); }
+  }
+
+  async function lookupScannedSku(sku: string) {
+    setScanPaused(true);
+    setScanMessage("");
+    try {
+      const result = await request<{ data: Product }>(PRODUCTS_API, `/api/products/sku/${encodeURIComponent(sku)}`, token);
+      setScannedProduct(result.data);
+      setScanQuantity(1);
+      Vibration.vibrate(80);
+    } catch (issue) {
+      setScannedProduct(null);
+      setScanMessage((issue as Error).message === "Producto no encontrado." ? "Producto no encontrado" : (issue as Error).message);
+    }
+  }
+
+  function onBarcodeScanned({ data }: { data: string }) {
+    const now = Date.now();
+    if (scanPaused || (lastScanRef.current.code === data && now - lastScanRef.current.time < 2000)) return;
+    lastScanRef.current = { code: data, time: now };
+    lookupScannedSku(data);
+  }
+
+  function addScannedToCart() {
+    if (!scannedProduct) return;
+    if (scannedProduct.stock <= 0) {
+      setScanMessage("Producto agotado.");
+      return;
+    }
+    setCart((current) => ({
+      ...current,
+      [scannedProduct.id]: Math.min(scannedProduct.stock, (current[scannedProduct.id] || 0) + scanQuantity),
+    }));
+    setScanMessage("Producto agregado a la venta.");
   }
 
   async function ask() {
@@ -296,30 +373,62 @@ export default function App() {
     <SafeAreaView style={styles.screen}>
       <View style={styles.header}><View><Text style={styles.brandTitle}>Omnimex</Text><Text style={styles.muted}>{session.user.nombre} · {role}</Text></View><Button title="Salir" secondary onPress={() => setSession(null)} /></View>
       {!!error && <Text style={styles.error}>{error}</Text>}
-      <View style={styles.tabs}>
-        {tabs.map((tab) => <TouchableOpacity key={tab} onPress={() => setView(tab)} style={[styles.tab, view === tab && styles.activeTab]}><Text style={[styles.tabText, view === tab && styles.activeTabText]}>{tab}</Text></TouchableOpacity>)}
-      </View>
       {view === "catalogo" && <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.rowBetween}><Text style={styles.heading}>Productos</Text><View style={styles.row}><Button title={currency} secondary onPress={() => setCurrency(currency === "MXN" ? "USD" : currency === "USD" ? "EUR" : "MXN")} /><Button title={loading ? "Cargando" : "Actualizar"} secondary onPress={refresh} /></View></View>
         {products.map((product) => <View key={product.id} style={styles.productCard}>
-          <View style={styles.flex}><Text style={styles.productName}>{product.nombre}</Text><Text style={styles.muted}>{product.sku} · {product.categoria || "Abarrotes"} · {product.stock} en stock</Text><Text style={styles.price}>{displayPrice(product.precio)}</Text></View>
+          <View style={styles.flex}><Text style={styles.productName}>{product.nombre}</Text><Text style={styles.muted}>{product.sku} · {product.categoria || "Abarrotes"}</Text><Text style={[styles.stockChip, product.stock <= 0 ? styles.stockOut : product.stock < 10 ? styles.stockLow : styles.stockHigh]}>{product.stock <= 0 ? "Agotado" : product.stock < 10 ? "Stock bajo" : "Stock alto"} · {product.stock}</Text><Text style={styles.price}>{displayPrice(product.precio)}</Text></View>
           {(role === "Vendedor" || role === "Administrador") && <View style={styles.qtyControls}><TouchableOpacity onPress={() => setCart({ ...cart, [product.id]: Math.max(0, (cart[product.id] || 0) - 1) })}><Text style={styles.qtyButton}>−</Text></TouchableOpacity><Text style={styles.quantity}>{cart[product.id] || 0}</Text><TouchableOpacity onPress={() => setCart({ ...cart, [product.id]: Math.min(product.stock, (cart[product.id] || 0) + 1) })}><Text style={styles.qtyButton}>+</Text></TouchableOpacity></View>}
           {role === "Administrador" && <View style={styles.row}><Button title="Editar" secondary onPress={() => { setEditingProduct(product.id); setProductDraft({ nombre: product.nombre, sku: product.sku, precio: String(product.precio), stock: String(product.stock), categoria_id: product.categoria_id, proveedor_id: product.proveedor_id }); }} /><Button title="Eliminar" secondary onPress={() => deleteProduct(product)} /></View>}
         </View>)}
         {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Venta actual · {displayPrice(total)}</Text><Button title="Registrar venta" onPress={submitSale} disabled={!total} /></View>}
         {role === "Administrador" && <View style={styles.card}><Text style={styles.heading}>{editingProduct ? "Editar producto" : "Nuevo producto"}</Text>{(["nombre", "sku", "precio", "stock", "categoria_id", "proveedor_id"] as const).map((key) => <Field key={key} placeholder={key} value={productDraft[key]} onChangeText={(value) => setProductDraft({ ...productDraft, [key]: value })} />)}<Button title="Guardar producto" onPress={saveProduct} /></View>}
-        {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Asistente de ventas inteligente</Text>
-          {chatMessages.map((msg, i) => (
-            <View key={i} style={[styles.chatBubble, msg.role === "user" ? styles.chatUser : styles.chatAssistant, msg.model === "error" && styles.chatError]}>
-              <Text style={styles.chatSender}>{msg.role === "user" ? "Tú" : `Asistente (${msg.model || "IA"})`}</Text>
-              <Text style={styles.chatText}>{msg.text}</Text>
-            </View>
-          ))}
+        <View style={styles.card}><Text style={styles.heading}>Tipo de cambio</Text>{exchangeLoading && <Text style={styles.muted}>Consultando…</Text>}{!!exchange && <><Text style={styles.muted}>MXN 1.0000 · USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)}</Text><Text style={styles.muted}>Fecha de cotización: {exchange.date}</Text></>}</View>
+        <View style={styles.card}><View style={styles.rowBetween}><Text style={styles.heading}>Clima</Text><Button title="Actualizar" secondary onPress={async () => {
+          try {
+            const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            await getWeather(position.coords.latitude, position.coords.longitude);
+          } catch {
+            await getWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro");
+          }
+        }} /></View>{!!weather && <><Text style={styles.weatherTemp}>{weatherIcon(weather.weather_code)} {Number(weather.temperature_2m).toFixed(1)}°C</Text><Text style={styles.muted}>{weatherCondition(weather.weather_code)} · Humedad {weather.relative_humidity_2m}% · {weatherLocation}</Text>{!!weatherNotice && <Text style={styles.warning}>{weatherNotice}</Text>}<Text style={styles.muted}>Actualización: {weatherUpdated?.toLocaleTimeString("es-MX")}</Text></>}</View>
+      </ScrollView>}
+      {view === "inicio" && <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.heading}>Panel de control</Text>
+        <View style={styles.summaryGrid}>
+          <View style={styles.summaryCard}><Text style={styles.summaryLabel}>Productos</Text><Text style={styles.summaryValue}>{products.length}</Text></View>
+          <View style={styles.summaryCard}><Text style={styles.summaryLabel}>Valor inventario</Text><Text style={styles.summaryValue}>{displayPrice(products.reduce((sum, product) => sum + Number(product.precio) * Number(product.stock), 0))}</Text></View>
+          <View style={styles.summaryCard}><Text style={styles.summaryLabel}>Ventas hoy</Text><Text style={styles.summaryValue}>{sales.filter((sale) => new Date(sale.fecha).toDateString() === new Date().toDateString()).length}</Text></View>
+          <View style={styles.summaryCard}><Text style={styles.summaryLabel}>Stock bajo</Text><Text style={styles.summaryValue}>{products.filter((product) => product.stock > 0 && product.stock < 10).length}</Text></View>
+        </View>
+        <View style={styles.card}><Text style={styles.heading}>Tipo de cambio</Text>{!!exchange && <Text style={styles.muted}>USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)} · MXN 1.0000</Text>}<Text style={styles.muted}>Cotización: {exchange?.date || "Cargando"}</Text></View>
+        <View style={styles.card}><Text style={styles.heading}>Clima</Text>{!!weather ? <><Text style={styles.weatherTemp}>{weatherIcon(weather.weather_code)} {Number(weather.temperature_2m).toFixed(1)}°C</Text><Text style={styles.muted}>{weatherCondition(weather.weather_code)} · Humedad {weather.relative_humidity_2m}% · {weatherLocation}</Text>{!!weatherNotice && <Text style={styles.warning}>{weatherNotice}</Text>}<Text style={styles.muted}>Actualización: {weatherUpdated?.toLocaleTimeString("es-MX")}</Text></> : <Text style={styles.muted}>Consultando ubicación…</Text>}</View>
+        <TouchableOpacity style={styles.fab} onPress={() => setView("escanear")}><Text style={styles.fabText}>Escanear</Text></TouchableOpacity>
+      </ScrollView>}
+      {view === "escanear" && <View style={styles.scanScreen}>
+        <Text style={styles.heading}>Escanear producto</Text>
+        {!cameraPermission?.granted ? <View style={styles.card}><Text style={styles.productName}>Permiso de cámara necesario</Text><Text style={styles.muted}>Omnimex necesita usar la cámara para leer códigos de producto.</Text><Button title="Permitir cámara" onPress={requestCameraPermission} /><Button title="Abrir ajustes" secondary onPress={() => Linking.openSettings()} /></View> : (
+          <>
+            {(!scannedProduct && !scanMessage) && <View style={styles.cameraFrame}><CameraView style={StyleSheet.absoluteFillObject} barcodeScannerSettings={{ barcodeTypes: ["ean13", "ean8", "code128", "code39", "qr"] }} onBarcodeScanned={scanPaused ? undefined : onBarcodeScanned} /></View>}
+            {scannedProduct ? <View style={styles.card}>
+              <Text style={styles.productName}>{scannedProduct.nombre}</Text>
+              <Text style={styles.muted}>{scannedProduct.categoria || "Categoría"} · SKU {scannedProduct.sku}</Text>
+              <Text style={styles.price}>{displayPrice(scannedProduct.precio)}</Text>
+              <Text style={styles.muted}>Stock disponible: {scannedProduct.stock}</Text>
+              {(role === "Administrador" || role === "Vendedor") && <View style={styles.row}><TouchableOpacity onPress={() => setScanQuantity((value) => Math.max(1, value - 1))}><Text style={styles.qtyButton}>−</Text></TouchableOpacity><Text style={styles.quantity}>{scanQuantity}</Text><TouchableOpacity onPress={() => setScanQuantity((value) => Math.min(scannedProduct.stock, value + 1))}><Text style={styles.qtyButton}>+</Text></TouchableOpacity></View>}
+              {(role === "Administrador" || role === "Vendedor") && <Button title="Agregar a la venta" onPress={addScannedToCart} />}
+            </View> : !!scanMessage && <View style={styles.card}><Text style={styles.error}>{scanMessage}</Text></View>}
+            <Button title="Escanear otro" secondary onPress={() => { setScannedProduct(null); setScanMessage(""); setScanPaused(false); }} />
+          </>
+        )}
+      </View>}
+      {view === "asistente" && (role === "Administrador" || role === "Vendedor") && <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.heading}>Asistente de ventas inteligente</Text>
+        <View style={styles.card}>
+          {chatMessages.map((msg, i) => <View key={i} style={[styles.chatBubble, msg.role === "user" ? styles.chatUser : styles.chatAssistant, msg.model === "error" && styles.chatError]}><Text style={styles.chatSender}>{msg.role === "user" ? "Tú" : `Asistente (${msg.model || "IA"})`}</Text><Text style={styles.chatText}>{msg.text}</Text></View>)}
           {assistantLoading && <View style={[styles.chatBubble, styles.chatAssistant]}><Text style={styles.muted}>Consultando…</Text></View>}
           <Field placeholder="¿Qué producto combina con el café?" value={question} onChangeText={setQuestion} />
           <Button title={assistantLoading ? "Consultando…" : "Preguntar"} onPress={ask} disabled={assistantLoading} />
-        </View>}
-        <View style={styles.card}><Text style={styles.heading}>Servicios externos</Text><Button title={exchangeLoading ? "Consultando…" : "Consultar tipo de cambio MXN"} secondary onPress={getExchange} disabled={exchangeLoading} />{!!exchange && <><Text style={styles.muted}>MXN {exchange.rates.MXN?.toFixed(4)} · USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)}</Text><Text style={styles.muted}>Fecha de cotización: {exchange.date}</Text></>}<Field placeholder="Latitud" keyboardType="decimal-pad" value={latitude} onChangeText={setLatitude} /><Field placeholder="Longitud" keyboardType="decimal-pad" value={longitude} onChangeText={setLongitude} /><Button title="Consultar clima" secondary onPress={getWeather} />{!!weather && <Text style={styles.muted}>{weather.temperature_2m}° · humedad {weather.relative_humidity_2m}%</Text>}</View>
+        </View>
       </ScrollView>}
       {view === "ventas" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Ventas recientes</Text>{sales.map((sale: any) => <View key={sale.id} style={styles.card}><Text style={styles.productName}>{formatPrice(sale.total)} · {sale.estado}</Text><Text style={styles.muted}>{new Date(sale.fecha).toLocaleString()} · Vendedor: {sale.vendedor_nombre || users.find((u: any) => u.id === sale.vendedor_id)?.nombre || sale.vendedor_id}</Text><Text style={styles.muted}>{sale.items.map((item: any) => `${item.nombre} ×${item.cantidad}`).join(", ")}</Text></View>)}</ScrollView>}
       {view === "reportes" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Reportes PDF y Excel</Text>{["sales", "inventory", "top-products", "sales-by-vendor"].map((kind) => <View key={kind} style={styles.card}><Text style={styles.productName}>{kind}</Text><View style={styles.row}><Button title="PDF" onPress={() => downloadReport("pdf", kind)} /><Button title="Excel" secondary onPress={() => downloadReport("xlsx", kind)} /></View></View>)}</ScrollView>}
@@ -329,8 +438,36 @@ export default function App() {
         </View>
         <View style={styles.card}><Text style={styles.productName}>Predicción y reabasto</Text><Button title="Analizar demanda" onPress={loadForecast} />{forecast.map((item) => <View key={item.producto_id} style={styles.forecast}><Text style={styles.productName}>{item.nombre}</Text><Text style={styles.muted}>{item.dias_hasta_agotarse} días de stock · {item.recomendacion}</Text><View style={styles.bar}><View style={[styles.barFill, { width: `${Math.min(100, 100 / Math.max(1, item.dias_hasta_agotarse || 1))}%` }]} /></View></View>)}</View>
       </ScrollView>}
+      <View style={styles.tabs}>
+        {tabs.map((tab) => {
+          const labels: Record<DashboardTab, string> = { inicio: "Inicio", catalogo: "Productos", escanear: "Escanear", ventas: "Ventas", asistente: "Asistente", reportes: "Reportes", admin: "Admin" };
+          return <TouchableOpacity key={tab} onPress={() => setView(tab)} style={[styles.tab, view === tab && styles.activeTab]}><Text style={[styles.tabText, view === tab && styles.activeTabText]}>{labels[tab]}</Text></TouchableOpacity>;
+        })}
+      </View>
     </SafeAreaView>
   );
+}
+
+function weatherCondition(code: number | undefined) {
+  if (code === 0) return "Despejado";
+  if (code === 1 || code === 2) return "Parcialmente nublado";
+  if (code === 3) return "Nublado";
+  if (code === 45 || code === 48) return "Neblina";
+  if (code !== undefined && [51,53,55,56,57,61,63,65,80,81,82].includes(code)) return "Lluvia";
+  if (code !== undefined && [71,73,75,77,85,86].includes(code)) return "Nieve";
+  if (code !== undefined && [95,96,99].includes(code)) return "Tormenta";
+  return "Clima disponible";
+}
+
+function weatherIcon(code: number | undefined) {
+  if (code === 0) return "☀";
+  if (code === 1 || code === 2) return "🌤";
+  if (code === 3) return "☁";
+  if (code === 45 || code === 48) return "🌫";
+  if (code !== undefined && [51,53,55,56,57,61,63,65,80,81,82].includes(code)) return "🌧";
+  if (code !== undefined && [71,73,75,77,85,86].includes(code)) return "❄";
+  if (code !== undefined && [95,96,99].includes(code)) return "⛈";
+  return "🌡";
 }
 
 function formatPrice(value: number) {
@@ -358,6 +495,20 @@ const styles = StyleSheet.create({
   activeTab: { backgroundColor: "#e5f1f7" },
   tabText: { color: "#607789", textTransform: "capitalize", fontWeight: "600" },
   activeTabText: { color: "#153a5b" },
+  stockChip: { alignSelf: "flex-start", marginTop: 5, borderRadius: 999, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 4, fontSize: 11, fontWeight: "800" },
+  stockHigh: { backgroundColor: "#e7f6ed", color: "#237148" },
+  stockLow: { backgroundColor: "#fff2df", color: "#9c5e08" },
+  stockOut: { backgroundColor: "#fff0ef", color: "#9f3232" },
+  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  summaryCard: { width: "48%", backgroundColor: "white", borderRadius: 12, padding: 14, gap: 5, elevation: 2 },
+  summaryLabel: { color: "#718493", fontSize: 11, fontWeight: "700" },
+  summaryValue: { color: "#14385C", fontSize: 18, fontWeight: "800" },
+  weatherTemp: { color: "#14385C", fontSize: 28, fontWeight: "800" },
+  warning: { color: "#9c5e08", backgroundColor: "#fff2df", padding: 8, borderRadius: 8, fontSize: 12 },
+  fab: { position: "absolute", right: 18, bottom: 18, backgroundColor: "#14385C", borderRadius: 999, paddingHorizontal: 18, paddingVertical: 14, elevation: 5 },
+  fabText: { color: "white", fontWeight: "800" },
+  scanScreen: { flex: 1, padding: 16, gap: 12, backgroundColor: "#f2f6f9" },
+  cameraFrame: { height: 360, overflow: "hidden", borderRadius: 16, backgroundColor: "#14385C" },
   productCard: { flexDirection: "row", alignItems: "center", backgroundColor: "white", padding: 14, borderRadius: 12, gap: 8 },
   productName: { fontSize: 15, fontWeight: "700", color: "#1c3548" },
   price: { color: "#1b668c", fontWeight: "800", marginTop: 6 },

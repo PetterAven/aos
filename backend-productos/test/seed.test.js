@@ -30,4 +30,15 @@ describe("catálogo inicial", () => {
       "Audífonos con micrófono"
     ]));
   });
+
+  test("incluye frutas y verduras principales por kilo", () => {
+    expect(products).toEqual(expect.arrayContaining([
+      "Aguacate kg",
+      "Jitomate kg",
+      "Limón kg",
+      "Cebolla kg",
+      "Plátano kg",
+      "Manzana kg"
+    ]));
+  });
 });

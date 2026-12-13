@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { jsPDF } from "jspdf";
+import QRCode from "qrcode";
 import { canCreateSales, canManageProducts, canSeeReports, formatCurrency } from "./lib/access";
 import { apiErrorMessage } from "./lib/api-error";
 import "./style.css";
@@ -54,6 +56,17 @@ function Logo() {
   return visible ? <img className="brand-logo" src="/assets/logo.png" alt="Omnimex" onError={() => setVisible(false)} /> : <span className="brand-mark">O</span>;
 }
 
+function weatherPresentation(code) {
+  if (code === 0) return ["Despejado", "☀"];
+  if ([1, 2].includes(code)) return ["Parcialmente nublado", "🌤"];
+  if (code === 3) return ["Nublado", "☁"];
+  if ([45, 48].includes(code)) return ["Neblina", "🌫"];
+  if ([51, 53, 55, 56, 57, 61, 63, 65, 80, 81, 82].includes(code)) return ["Lluvia", "🌧"];
+  if ([71, 73, 75, 77, 85, 86].includes(code)) return ["Nieve", "❄"];
+  if ([95, 96, 99].includes(code)) return ["Tormenta", "⛈"];
+  return ["Clima disponible", "🌡"];
+}
+
 function Login({ onLogin, busy, error }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -99,9 +112,11 @@ function App() {
   const [editingProduct, setEditingProduct] = useState(null);
   const [reportFilters, setReportFilters] = useState({ desde: "", hasta: "", vendedor_id: "", categoria_id: "", producto_id: "" });
   const [weather, setWeather] = useState(null);
+  const [weatherNotice, setWeatherNotice] = useState("");
+  const [weatherLocation, setWeatherLocation] = useState("");
+  const [weatherUpdated, setWeatherUpdated] = useState(null);
   const [rates, setRates] = useState(null);
   const [currency, setCurrency] = useState("MXN");
-  const [coords, setCoords] = useState({ latitude: "", longitude: "" });
   const [query, setQuery] = useState("");
   const [form, setForm] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
   const role = session?.user?.role;
@@ -110,6 +125,15 @@ function App() {
     const product = products.find((item) => item.id === id);
     return sum + (Number(product?.precio || 0) * quantity);
   }, 0), [cart, products]);
+  const inventoryValue = useMemo(
+    () => products.reduce((sum, product) => sum + Number(product.precio || 0) * Number(product.stock || 0), 0),
+    [products]
+  );
+  const lowStockCount = useMemo(() => products.filter((product) => Number(product.stock) > 0 && Number(product.stock) < 10).length, [products]);
+  const salesToday = useMemo(() => {
+    const today = new Date().toDateString();
+    return sales.filter((sale) => new Date(sale.fecha).toDateString() === today).length;
+  }, [sales]);
   function displayCurrency(amount) {
     const multiplier = currency === "MXN" ? 1 : Number(rates?.rates?.[currency]);
     if (!Number.isFinite(multiplier)) return "Tipo de cambio sin datos";
@@ -159,6 +183,30 @@ function App() {
     loadSales();
     if (role === "Administrador") loadUsers();
   }, [token, role]);
+
+  useEffect(() => {
+    if (!token) return;
+    loadExchange();
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    async function refreshWeather() {
+      if (!navigator.geolocation) {
+        await loadWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (position) => active && loadWeather(position.coords.latitude, position.coords.longitude),
+        () => active && loadWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro"),
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+      );
+    }
+    refreshWeather();
+    const interval = window.setInterval(refreshWeather, 10 * 60 * 1000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [token]);
 
   async function createProduct(event) {
     event.preventDefault(); setMessage(""); setError("");
@@ -263,11 +311,61 @@ function App() {
     finally { setExchangeLoading(false); }
   }
 
-  async function loadWeather(event) {
-    event.preventDefault(); setError("");
+  async function loadWeather(latitude, longitude, notice = "") {
+    setError("");
+    setWeatherNotice(notice);
     try {
-      setWeather(await api(SALES_API, `/api/external/weather?latitude=${encodeURIComponent(coords.latitude)}&longitude=${encodeURIComponent(coords.longitude)}`, token));
-    } catch (issue) { setError(issue.message); }
+      const result = await api(SALES_API, `/api/external/weather?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}`, token);
+      setWeather(result);
+      setWeatherLocation(`${Number(latitude).toFixed(4)}, ${Number(longitude).toFixed(4)}`);
+      setWeatherUpdated(new Date());
+    } catch (issue) {
+      setError(issue.message);
+    }
+  }
+
+  async function printProductCodes() {
+    if (!products.length) {
+      setError("No hay productos disponibles para imprimir.");
+      return;
+    }
+    setError("");
+    const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const logo = await fetch("/assets/logo.png").then((response) => response.blob()).then((blob) => new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    })).catch(() => null);
+    let y = 18;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(16);
+    if (logo) pdf.addImage(logo, "PNG", 12, 8, 24, 24);
+    pdf.text("Omnimex - Códigos de producto", 42, 18);
+    pdf.setFontSize(9);
+    pdf.setFont("helvetica", "normal");
+    pdf.text(`Productos: ${products.length}  |  ${new Date().toLocaleDateString("es-MX")}`, 42, 24);
+    y = 38;
+    for (const product of products) {
+      if (y > 270) {
+        pdf.addPage();
+        y = 18;
+      }
+      pdf.setFillColor(245, 248, 251);
+      pdf.roundedRect(10, y, 190, 26, 2, 2, "F");
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(10);
+      pdf.text(String(product.nombre).slice(0, 55), 14, y + 7);
+      pdf.setFont("helvetica", "normal");
+      pdf.text(`SKU: ${product.sku}  |  ${formatCurrency(product.precio, "MXN")}`, 14, y + 13);
+      try {
+        const qr = await QRCode.toDataURL(product.sku, { width: 180, margin: 1 });
+        pdf.addImage(qr, "PNG", 174, y + 3, 20, 20);
+      } catch {
+        pdf.text(product.sku, 174, y + 13);
+      }
+      y += 30;
+    }
+    pdf.save("omnimex-codigos-productos.pdf");
   }
 
   async function downloadReport(format, tipo = "sales") {
@@ -292,9 +390,15 @@ function App() {
       </header>
       <main className="dashboard">
         <div className="welcome"><div><p className="eyebrow">PANEL DE CONTROL</p><h1>Hola, {session.user?.nombre || session.user?.email}</h1><p className="muted">Inventario y ventas de Omnimex en un solo lugar.</p></div><div className="header-tools"><label className="currency-picker">Moneda<select value={currency} onChange={(event) => { setCurrency(event.target.value); if (!rates) loadExchange(); }}><option>MXN</option><option>USD</option><option>EUR</option></select></label><div className="stat"><span>Productos visibles</span><strong>{products.length}</strong></div></div></div>
+        <section className="summary-grid" aria-label="Resumen del inventario">
+          <article className="summary-card"><span>Productos</span><strong>{loading ? "…" : products.length}</strong></article>
+          <article className="summary-card"><span>Valor del inventario</span><strong>{loading ? "…" : displayCurrency(inventoryValue)}</strong></article>
+          <article className="summary-card"><span>Ventas del día</span><strong>{salesToday}</strong></article>
+          <article className="summary-card warning"><span>Stock bajo</span><strong>{lowStockCount}</strong></article>
+        </section>
         {(error || message) && <p className={`notice ${error ? "error" : "success"}`}>{error || message}</p>}
         <section className="panel">
-          <div className="section-heading"><div><p className="eyebrow">CATÁLOGO</p><h2>Productos</h2></div><button className="secondary" onClick={refreshProducts}>{loading ? "Cargando..." : "Actualizar"}</button></div>
+          <div className="section-heading"><div><p className="eyebrow">CATÁLOGO</p><h2>Productos</h2></div><div className="table-actions">{canManageProducts(role) && <button className="secondary" onClick={printProductCodes}>Imprimir códigos</button>}<button className="secondary" onClick={refreshProducts}>{loading ? "Cargando..." : "Actualizar"}</button></div></div>
           <div className="search-row"><input placeholder="Buscar por nombre o SKU" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === "Enter" && refreshProducts()} /><button className="secondary" onClick={refreshProducts}>Buscar</button></div>
           <div className="table-scroll"><table><thead><tr><th>Producto</th><th>SKU</th><th>Categoría</th><th>Precio</th><th>Stock</th>{canCreateSales(role) && <th>Venta</th>}{canManageProducts(role) && <th>Acciones</th>}</tr></thead><tbody>
             {products.map((product) => <tr key={product.id}>
@@ -302,32 +406,42 @@ function App() {
               <td>{editingProduct?.id === product.id ? <input value={editingProduct.sku} onChange={(e) => setEditingProduct({ ...editingProduct, sku: e.target.value })} /> : product.sku}</td>
               <td>{editingProduct?.id === product.id ? <select value={editingProduct.categoria_id} onChange={(e) => setEditingProduct({ ...editingProduct, categoria_id: e.target.value })}>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select> : product.categoria}</td>
               <td>{editingProduct?.id === product.id ? <input type="number" min="0" step="0.01" value={editingProduct.precio} onChange={(e) => setEditingProduct({ ...editingProduct, precio: e.target.value })} /> : displayCurrency(product.precio)}</td>
-              <td>{editingProduct?.id === product.id ? <input type="number" min="0" value={editingProduct.stock} onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })} /> : <span className={product.stock < 10 ? "stock low" : "stock"}>{product.stock}</span>}</td>
+              <td>{editingProduct?.id === product.id ? <input type="number" min="0" value={editingProduct.stock} onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })} /> : <span className={`stock-chip ${Number(product.stock) <= 0 ? "out" : Number(product.stock) < 10 ? "low" : "high"}`}>{Number(product.stock) <= 0 ? "Agotado" : Number(product.stock) < 10 ? "Stock bajo" : "Stock alto"} · {product.stock}</span>}</td>
               {canCreateSales(role) && <td><input aria-label={`Cantidad ${product.nombre}`} className="qty-input" type="number" min="0" max={product.stock} value={cart[product.id] || ""} onChange={(event) => setCart({ ...cart, [product.id]: Math.max(0, Number(event.target.value) || 0) })} /></td>}
               {canManageProducts(role) && <td>{editingProduct?.id === product.id
                 ? <div className="table-actions"><select aria-label="Proveedor" value={editingProduct.proveedor_id} onChange={(e) => setEditingProduct({ ...editingProduct, proveedor_id: e.target.value })}>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><button className="secondary" onClick={() => saveProduct(editingProduct)}>Guardar</button><button className="secondary" onClick={() => setEditingProduct(null)}>Cancelar</button></div>
                 : <div className="table-actions"><button className="secondary" onClick={() => setEditingProduct({ ...product })}>Editar</button><button className="danger" onClick={() => deleteProduct(product)}>Eliminar</button></div>}</td>}
             </tr>)}
-            {!products.length && <tr><td colSpan="7" className="muted">No hay productos para mostrar.</td></tr>}
+            {loading && !products.length && <tr><td colSpan="7"><div className="skeleton-row" /></td></tr>}
+            {!loading && !products.length && <tr><td colSpan="7" className="muted">No hay productos para mostrar.</td></tr>}
           </tbody></table></div>
           {canManageProducts(role) && <details className="form-disclosure"><summary>Agregar producto</summary><form className="product-form" onSubmit={createProduct}>
-            <input placeholder="Nombre" required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} />
-            <input placeholder="SKU único" required value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
-            <input placeholder="Precio" type="number" min="0" step="0.01" required value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} />
-            <input placeholder="Stock" type="number" min="0" required value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} />
-            <select required value={form.categoria_id} onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}><option value="">Categoría</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
-            <select required value={form.proveedor_id} onChange={(e) => setForm({ ...form, proveedor_id: e.target.value })}><option value="">Proveedor</option>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
+            <label>Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
+            <label>SKU<input required value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></label>
+            <label>Precio<input type="number" min="0" step="0.01" required value={form.precio} onChange={(e) => setForm({ ...form, precio: e.target.value })} /></label>
+            <label>Stock inicial<input type="number" min="0" required value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></label>
+            <label>Categoría<select required value={form.categoria_id} onChange={(e) => setForm({ ...form, categoria_id: e.target.value })}><option value="">Selecciona una categoría</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></label>
+            <label>Proveedor<select required value={form.proveedor_id} onChange={(e) => setForm({ ...form, proveedor_id: e.target.value })}><option value="">Selecciona un proveedor</option>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></label>
             <button className="primary">Guardar producto</button>
           </form></details>}
           {canCreateSales(role) && <div className="cart-bar"><span>Total estimado <strong>{displayCurrency(total)}</strong></span><button className="primary" disabled={!total} onClick={submitSale}>Registrar venta</button></div>}
         </section>
         <div className="grid-two">
-          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div><button className="secondary" onClick={loadExchange} disabled={exchangeLoading}>{exchangeLoading ? "Consultando…" : "Consultar"}</button></div>
-            {rates && <><div className="rates">{Object.entries(rates.rates).map(([rateCurrency, value]) => <div key={rateCurrency}><span>1 MXN a {rateCurrency}</span><strong>{Number(value).toFixed(4)}</strong></div>)}</div><p className="muted">Fecha de cotización: {rates.date}</p></>}
+          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div></div>
+            {exchangeLoading && <div className="skeleton-row" />}
+            {rates && <><div className="rates">{[["MXN", 1], ["USD", rates.rates?.USD], ["EUR", rates.rates?.EUR]].map(([rateCurrency, value]) => <div key={rateCurrency}><span>{rateCurrency}</span><strong>{rateCurrency === "MXN" ? "1.0000" : Number(value).toFixed(4)}</strong></div>)}</div><p className="muted">Fecha de cotización: {rates.date}</p></>}
+            {!rates && !exchangeLoading && <p className="muted">Tipo de cambio no disponible.</p>}
           </section>
-          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Clima</h2></div></div>
-            <form className="weather-form" onSubmit={loadWeather}><input aria-label="Latitud" placeholder="Latitud" type="number" step="any" value={coords.latitude} onChange={(e) => setCoords({ ...coords, latitude: e.target.value })} required /><input aria-label="Longitud" placeholder="Longitud" type="number" step="any" value={coords.longitude} onChange={(e) => setCoords({ ...coords, longitude: e.target.value })} required /><button className="secondary">Consultar</button></form>
-            {weather?.current && <p className="weather-reading">{weather.current.temperature_2m}° {weather.current_units?.temperature_2m} · humedad {weather.current.relative_humidity_2m}%</p>}
+          <section className="panel weather-card"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Clima</h2></div><button className="secondary" onClick={() => {
+            if (navigator.geolocation) navigator.geolocation.getCurrentPosition(
+              (position) => loadWeather(position.coords.latitude, position.coords.longitude),
+              () => loadWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro")
+            ); else loadWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro");
+          }}>Actualizar</button></div>
+            {weather?.current ? (() => {
+              const [condition, icon] = weatherPresentation(weather.current.weather_code);
+              return <div className="weather-reading"><span className="weather-icon" aria-hidden="true">{icon}</span><div><strong>{Number(weather.current.temperature_2m).toFixed(1)}°C</strong><span>{condition} · Humedad {weather.current.relative_humidity_2m}%</span><small>{weatherLocation}</small>{weatherNotice && <em>{weatherNotice}</em>}<small>Actualización: {weatherUpdated?.toLocaleTimeString("es-MX")}</small></div></div>;
+            })() : <div className="skeleton-row" />}
           </section>
         </div>
         {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ASISTENTE IA</p><h2>Asistente de ventas inteligente</h2></div></div>

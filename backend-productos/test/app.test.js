@@ -102,4 +102,18 @@ describe("API de productos", () => {
       });
     expect(response.status).toBe(403);
   });
+
+  test("permite consultar un producto por SKU a los tres roles", async () => {
+    const productService = {
+      getBySku: jest.fn(async (sku) => ({ id: "00000000-0000-4000-8000-000000000001", sku, nombre: "Aguacate kg" }))
+    };
+    for (const role of ["Administrador", "Vendedor", "Consultor"]) {
+      const { app, token } = createTestApp({ role, productService });
+      const response = await request(app)
+        .get("/api/products/sku/OMX-FR-001")
+        .set("Authorization", `Bearer ${token}`);
+      expect(response.status).toBe(200);
+      expect(response.body.data.sku).toBe("OMX-FR-001");
+    }
+  });
 });

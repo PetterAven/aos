@@ -17,6 +17,20 @@
         "backgroundColor": "#153a5b"
       }
     },
-    "plugins": ["expo-asset"]
+    "plugins": [
+      "expo-asset",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Omnimex necesita la cámara para escanear códigos de producto."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Omnimex usa tu ubicación para mostrar el clima de tu zona."
+        }
+      ]
+    ]
   }
 }
