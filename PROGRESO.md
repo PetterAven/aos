@@ -105,3 +105,9 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - móvil: `npm run typecheck` pasa y `npx expo export --platform android` genera el bundle Android.
 - Capturas pendientes: login web/móvil, dashboard, punto de venta, catálogo, inventario, usuarios, reportes, IA, servicios y vistas 360/390/768/1440 px.
 - Pendientes externos: despliegues cloud reales, cuentas Supabase/Atlas/Render/Railway/Vercel/EAS y validación de proveedores IA/Groq/Gemini con credenciales del propietario.
+
+## Logo Omnimexus 2026-12-14
+
+- Sustituida la identidad visual anterior por la imagen proporcionada por el usuario.
+- El logo se usa en las rutas web públicas y en la carpeta raíz de assets.
+- Validación: web 12 pruebas pasan y build pasa.
