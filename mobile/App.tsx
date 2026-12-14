@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Animated,
   Alert,
   KeyboardAvoidingView,
   Linking,
@@ -140,6 +141,7 @@ export default function App() {
   const [catalogSort, setCatalogSort] = useState<"name" | "price" | "stock">("name");
   const [catalogPage, setCatalogPage] = useState(1);
   const [ticketOpen, setTicketOpen] = useState(false);
+  const ticketAnimation = useRef(new Animated.Value(0)).current;
   const token = session?.access_token;
   const role = session?.user.role;
   const total = useMemo(() => Object.entries(cart).reduce((sum, [id, quantity]) => {
@@ -211,6 +213,13 @@ export default function App() {
     if (!token) return;
     getExchange();
   }, [token]);
+  useEffect(() => {
+    Animated.timing(ticketAnimation, {
+      toValue: ticketOpen ? 1 : 0,
+      duration: 220,
+      useNativeDriver: true,
+    }).start();
+  }, [ticketOpen, ticketAnimation]);
 
   useEffect(() => {
     if (!token) return;
@@ -467,17 +476,17 @@ export default function App() {
         {loading && <><View style={styles.skeletonCard} /><View style={styles.skeletonCard} /><View style={styles.skeletonCard} /></>}
         {!loading && catalogPageData.items.map((product) => <View key={product.id} style={styles.productCard}>
           <View style={styles.flex}><Text style={styles.productName}>{product.nombre}</Text><Text style={styles.muted}>{product.sku} · {product.categoria || "Abarrotes"}</Text><Text style={[styles.stockChip, product.stock <= 0 ? styles.stockOut : product.stock < 10 ? styles.stockLow : styles.stockHigh]}>{product.stock <= 0 ? "Agotado" : product.stock < 10 ? "Stock bajo" : "Stock alto"} · {product.stock}</Text><Text style={styles.price}>{displayPrice(product.precio)}</Text></View>
-          {(role === "Vendedor" || role === "Administrador") && <TouchableOpacity disabled={product.stock <= 0 || (cart[product.id] || 0) >= product.stock} onPress={() => addToCart(product)}><Text style={[styles.addButton, (product.stock <= 0 || (cart[product.id] || 0) >= product.stock) && styles.disabledText]}>{(cart[product.id] || 0) ? `+ Agregar (${cart[product.id]})` : "+ Agregar"}</Text></TouchableOpacity>}
+          {(role === "Vendedor" || role === "Administrador") && <TouchableOpacity activeOpacity={0.72} disabled={product.stock <= 0 || (cart[product.id] || 0) >= product.stock} onPress={() => addToCart(product)}><Text style={[styles.addButton, (product.stock <= 0 || (cart[product.id] || 0) >= product.stock) && styles.disabledText]}>{(cart[product.id] || 0) ? `+ Agregar (${cart[product.id]})` : "+ Agregar"}</Text></TouchableOpacity>}
           {role === "Administrador" && <View style={styles.row}><Button title="Editar" secondary onPress={() => { setEditingProduct(product.id); setProductDraft({ nombre: product.nombre, sku: product.sku, precio: String(product.precio), stock: String(product.stock), categoria_id: product.categoria_id, proveedor_id: product.proveedor_id }); }} /><Button title="Eliminar" secondary onPress={() => deleteProduct(product)} /></View>}
         </View>)}
         <View style={styles.pagination}><Text style={styles.muted}>Mostrando {filteredCatalog.length ? catalogPageData.start + 1 : 0}-{catalogPageData.end} de {filteredCatalog.length}</Text><View style={styles.row}><Button title="Anterior" secondary disabled={catalogPageData.page <= 1} onPress={() => setCatalogPage((page) => page - 1)} /><Button title="Siguiente" secondary disabled={catalogPageData.page >= catalogPageData.pageCount} onPress={() => setCatalogPage((page) => page + 1)} /></View></View>
         {(role === "Administrador" || role === "Vendedor") && <View style={styles.mobileTicket}>
           <TouchableOpacity onPress={() => setTicketOpen((value) => !value)} style={styles.ticketHeader}><Text style={styles.heading}>Venta actual · {displayPrice(total)}</Text><Text style={styles.muted}>{ticketOpen ? "Cerrar" : "Abrir"}</Text></TouchableOpacity>
-          {ticketOpen && <View style={styles.ticketBody}>{Object.entries(cart).map(([productId, quantity]) => {
+          {ticketOpen && <Animated.View style={[styles.ticketBody, { opacity: ticketAnimation, transform: [{ translateY: ticketAnimation.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }] }]}>{Object.entries(cart).map(([productId, quantity]) => {
             const product = products.find((item) => item.id === productId);
             if (!product) return null;
             return <View key={productId} style={styles.ticketItem}><View style={styles.flex}><Text style={styles.productName}>{product.nombre}</Text><Text style={styles.muted}>Subtotal: {displayPrice(product.precio * quantity)}</Text></View><View style={styles.qtyControls}><TouchableOpacity onPress={() => changeCartQuantity(product, quantity - 1)}><Text style={styles.qtyButton}>−</Text></TouchableOpacity><Text style={styles.quantity}>{quantity}</Text><TouchableOpacity disabled={quantity >= product.stock} onPress={() => changeCartQuantity(product, quantity + 1)}><Text style={styles.qtyButton}>+</Text></TouchableOpacity></View><TouchableOpacity onPress={() => changeCartQuantity(product, 0)}><Text style={styles.removeText}>Quitar</Text></TouchableOpacity></View>;
-          })}{Object.keys(cart).length === 0 && <Text style={styles.muted}>Agrega productos al ticket.</Text>}<Button title="Registrar venta" onPress={submitSale} disabled={!total} /></View>}
+          })}{Object.keys(cart).length === 0 && <Text style={styles.muted}>Agrega productos al ticket.</Text>}<Button title="Registrar venta" onPress={submitSale} disabled={!total} /></Animated.View>}
         </View>}
         {role === "Administrador" && <View style={styles.card}><Text style={styles.heading}>{editingProduct ? "Editar producto" : "Nuevo producto"}</Text>{(["nombre", "sku", "precio", "stock", "categoria_id", "proveedor_id"] as const).map((key) => <Field key={key} placeholder={key} value={productDraft[key]} onChangeText={(value) => setProductDraft({ ...productDraft, [key]: value })} />)}<Button title="Guardar producto" onPress={saveProduct} /></View>}
         <View style={styles.card}><Text style={styles.heading}>Tipo de cambio</Text>{exchangeLoading && <Text style={styles.muted}>Consultando…</Text>}{!!exchange && <><Text style={styles.muted}>MXN 1.0000 · USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)}</Text><Text style={styles.muted}>Fecha de cotización: {exchange.date}</Text></>}</View>
@@ -618,7 +627,7 @@ const styles = StyleSheet.create({
   rowWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   filterChip: { backgroundColor: "#e8f0f5", color: "#153a5b", borderRadius: 999, overflow: "hidden", paddingHorizontal: 9, paddingVertical: 7, fontSize: 11, fontWeight: "700" },
   filterChipActive: { backgroundColor: "#14385C", color: "white" },
-  addButton: { backgroundColor: "#14385C", color: "white", borderRadius: 8, overflow: "hidden", paddingHorizontal: 9, paddingVertical: 9, fontWeight: "800", fontSize: 12 },
+  addButton: { backgroundColor: "#14385C", color: "white", borderRadius: 8, overflow: "hidden", paddingHorizontal: 11, paddingVertical: 10, fontWeight: "800", fontSize: 12, elevation: 3, shadowColor: "#14385C", shadowOpacity: 0.18, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
   disabledText: { opacity: 0.5 },
   pagination: { alignItems: "center", gap: 8, paddingVertical: 8 },
   skeletonCard: { height: 96, borderRadius: 12, backgroundColor: "#e7eef3" },
