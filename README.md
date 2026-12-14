@@ -45,3 +45,10 @@ Preparación: Render usa `render.yaml` y `backend-productos/Dockerfile`; Railway
 - Login: validación local, mostrar/ocultar contraseña, foco visible y mensajes accesibles; no contiene credenciales demo reales.
 - Identidad: logo SVG/PNG transparente con “GESTIÓN DE VENTAS MULTIPLATAFORMA”.
 - Riesgo de sesión: el JWT se conserva en `localStorage` por el flujo actual; la producción debe migrarlo a una sesión HTTP-only o almacenamiento reforzado con refresh/expiración si se habilita.
+
+## Verificación registrada
+
+- `backend-productos`: `npm test -- --runInBand` — 15 pruebas pasan.
+- `backend-ventas`: `python -m pytest -q` — 22 pruebas pasan.
+- `web`: `npm test -- --run` — 12 pruebas pasan; `npm run build` pasa.
+- `mobile`: `npm run typecheck` pasa; `npx expo export --platform android` genera el bundle Android.

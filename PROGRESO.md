@@ -96,3 +96,12 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Punto de venta: confirmación antes de registrar, estado de carga, detalle de éxito y mensajes de stock más claros.
 - Móvil: login con mostrar/ocultar contraseña y mensajes accesibles; navegación por pestañas conservada y alineada con permisos.
 - Validación: web 12 pruebas pasan y build pasa; móvil typecheck pasa.
+
+## Evidencia final de validación 2026-12-14
+
+- backend-productos: 15 pruebas pasan en 3 suites.
+- backend-ventas: 22 pruebas pasan.
+- web: 12 pruebas pasan en 4 suites y `npm run build` pasa.
+- móvil: `npm run typecheck` pasa y `npx expo export --platform android` genera el bundle Android.
+- Capturas pendientes: login web/móvil, dashboard, punto de venta, catálogo, inventario, usuarios, reportes, IA, servicios y vistas 360/390/768/1440 px.
+- Pendientes externos: despliegues cloud reales, cuentas Supabase/Atlas/Render/Railway/Vercel/EAS y validación de proveedores IA/Groq/Gemini con credenciales del propietario.
