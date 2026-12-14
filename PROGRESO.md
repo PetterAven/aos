@@ -72,3 +72,11 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Las ventas cruzadas del asistente se resuelven ahora contra el catálogo completo por `producto_id` o nombre.
 - Los productos sugeridos se incorporan al contexto aunque estén fuera de los diez resultados más relevantes de la pregunta, con precio y stock reales.
 - Los productos históricos que ya no existen se omiten del contexto y de las recomendaciones.
+
+## Mejora de interfaz web y móvil 2026-12-14
+
+- Catálogo web con paginación de 15 elementos, filtros por categoría y stock bajo, ordenación, búsqueda y vistas de tabla/tarjetas.
+- Ticket de venta web con controles de cantidad, validación de stock, confirmación y actualización del catálogo.
+- Tarjetas plegables para servicios externos e historial, con estado conservado durante la sesión web.
+- Catálogo móvil con búsqueda, filtros, paginación y hoja desplegable de venta actual.
+- Validación: web 8 pruebas pasan y build pasa; móvil typecheck pasa.

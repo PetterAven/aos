@@ -4,6 +4,7 @@ import { jsPDF } from "jspdf";
 import QRCode from "qrcode";
 import { canCreateSales, canManageProducts, canSeeReports, formatCurrency } from "./lib/access";
 import { apiErrorMessage } from "./lib/api-error";
+import { filterAndSortProducts, paginateProducts } from "./lib/catalog";
 import "./style.css";
 
 const PRODUCTS_API = import.meta.env.VITE_PRODUCTS_API_URL || "";
@@ -26,7 +27,9 @@ async function api(base, path, token, options = {}) {
     clearTimeout(timeoutId);
     if (!response.ok) {
       const body = await response.json().catch(() => undefined);
-      throw new Error(apiErrorMessage(body, response.status));
+      const issue = new Error(apiErrorMessage(body, response.status));
+      issue.status = response.status;
+      throw issue;
     }
     return response.status === 204 ? null : response.json();
   } catch (err) {
@@ -118,6 +121,18 @@ function App() {
   const [rates, setRates] = useState(null);
   const [currency, setCurrency] = useState("MXN");
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [sortBy, setSortBy] = useState("name");
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogView, setCatalogView] = useState("table");
+  const [openSections, setOpenSections] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem("omnimex-open-sections") || "{}");
+    } catch {
+      return {};
+    }
+  });
   const [form, setForm] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
   const role = session?.user?.role;
   const token = session?.access_token;
@@ -130,6 +145,14 @@ function App() {
     [products]
   );
   const lowStockCount = useMemo(() => products.filter((product) => Number(product.stock) > 0 && Number(product.stock) < 10).length, [products]);
+  const filteredProducts = useMemo(
+    () => filterAndSortProducts(products, { search: query, categoryId: categoryFilter, lowStock: lowStockOnly, sort: sortBy }),
+    [products, query, categoryFilter, lowStockOnly, sortBy]
+  );
+  const catalogPageData = useMemo(
+    () => paginateProducts(filteredProducts, catalogPage, 15),
+    [filteredProducts, catalogPage]
+  );
   const salesToday = useMemo(() => {
     const today = new Date().toDateString();
     return sales.filter((sale) => new Date(sale.fecha).toDateString() === today).length;
@@ -138,6 +161,14 @@ function App() {
     const multiplier = currency === "MXN" ? 1 : Number(rates?.rates?.[currency]);
     if (!Number.isFinite(multiplier)) return "Tipo de cambio sin datos";
     return formatCurrency(Number(amount) * multiplier, currency);
+  }
+
+  function toggleSection(section) {
+    setOpenSections((current) => {
+      const next = { ...current, [section]: !current[section] };
+      sessionStorage.setItem("omnimex-open-sections", JSON.stringify(next));
+      return next;
+    });
   }
 
   async function login(email, password) {
@@ -159,6 +190,7 @@ function App() {
         api(PRODUCTS_API, "/api/products/meta/suppliers", token)
       ]);
       setProducts(catalog); setCategories(categoryList.data); setSuppliers(supplierList.data);
+      return catalog;
     } catch (issue) { setError(issue.message); }
     finally { setLoading(false); }
   }
@@ -264,6 +296,35 @@ function App() {
     } catch (issue) { setError(issue.message); }
   }
 
+  function addToCart(product) {
+    const quantity = cart[product.id] || 0;
+    if (quantity >= Number(product.stock)) {
+      setMessage(`Solo hay ${Number(product.stock)} unidades de ${product.nombre}.`);
+      return;
+    }
+    setCart({ ...cart, [product.id]: quantity + 1 });
+  }
+
+  function changeCartQuantity(product, quantity) {
+    if (quantity <= 0) {
+      const next = { ...cart };
+      delete next[product.id];
+      setCart(next);
+      return;
+    }
+    if (quantity > Number(product.stock)) {
+      setMessage(`Solo hay ${Number(product.stock)} unidades de ${product.nombre}.`);
+      return;
+    }
+    setCart({ ...cart, [product.id]: quantity });
+  }
+
+  function removeFromCart(productId) {
+    const next = { ...cart };
+    delete next[productId];
+    setCart(next);
+  }
+
   async function submitSale() {
     const items = Object.entries(cart).map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
     if (!items.length) return;
@@ -271,7 +332,22 @@ function App() {
     try {
       await api(SALES_API, "/api/sales", token, { method: "POST", body: JSON.stringify({ items }) });
       setCart({}); setMessage("Venta registrada y stock actualizado de forma atómica."); await refreshProducts();
-    } catch (issue) { setError(issue.message); }
+    } catch (issue) {
+      if (issue.status === 409) {
+        let refreshedProducts = products;
+        try { refreshedProducts = await refreshProducts() || products; } catch {}
+        const insufficient = items
+          .map((item) => refreshedProducts.find((product) => product.id === item.producto_id))
+          .find((product) => product && (cart[product.id] || 0) > Number(product.stock));
+        if (insufficient) {
+          setError(`Solo hay ${Number(insufficient.stock)} unidades de ${insufficient.nombre}.`);
+        } else {
+          setError("El stock cambió antes de registrar la venta. Revisa las unidades disponibles.");
+        }
+      } else {
+        setError(issue.message);
+      }
+    }
   }
 
   async function loadForecast() {
@@ -397,24 +473,50 @@ function App() {
           <article className="summary-card warning"><span>Stock bajo</span><strong>{lowStockCount}</strong></article>
         </section>
         {(error || message) && <p className={`notice ${error ? "error" : "success"}`}>{error || message}</p>}
-        <section className="panel">
+        <section className="panel catalog-panel">
           <div className="section-heading"><div><p className="eyebrow">CATÁLOGO</p><h2>Productos</h2></div><div className="table-actions">{canManageProducts(role) && <button className="secondary" onClick={printProductCodes}>Imprimir códigos</button>}<button className="secondary" onClick={refreshProducts}>{loading ? "Cargando..." : "Actualizar"}</button></div></div>
-          <div className="search-row"><input placeholder="Buscar por nombre o SKU" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === "Enter" && refreshProducts()} /><button className="secondary" onClick={refreshProducts}>Buscar</button></div>
-          <div className="table-scroll"><table><thead><tr><th>Producto</th><th>SKU</th><th>Categoría</th><th>Precio</th><th>Stock</th>{canCreateSales(role) && <th>Venta</th>}{canManageProducts(role) && <th>Acciones</th>}</tr></thead><tbody>
-            {products.map((product) => <tr key={product.id}>
-              <td>{editingProduct?.id === product.id ? <input value={editingProduct.nombre} onChange={(e) => setEditingProduct({ ...editingProduct, nombre: e.target.value })} /> : product.nombre}</td>
-              <td>{editingProduct?.id === product.id ? <input value={editingProduct.sku} onChange={(e) => setEditingProduct({ ...editingProduct, sku: e.target.value })} /> : product.sku}</td>
-              <td>{editingProduct?.id === product.id ? <select value={editingProduct.categoria_id} onChange={(e) => setEditingProduct({ ...editingProduct, categoria_id: e.target.value })}>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select> : product.categoria}</td>
-              <td>{editingProduct?.id === product.id ? <input type="number" min="0" step="0.01" value={editingProduct.precio} onChange={(e) => setEditingProduct({ ...editingProduct, precio: e.target.value })} /> : displayCurrency(product.precio)}</td>
-              <td>{editingProduct?.id === product.id ? <input type="number" min="0" value={editingProduct.stock} onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })} /> : <span className={`stock-chip ${Number(product.stock) <= 0 ? "out" : Number(product.stock) < 10 ? "low" : "high"}`}>{Number(product.stock) <= 0 ? "Agotado" : Number(product.stock) < 10 ? "Stock bajo" : "Stock alto"} · {product.stock}</span>}</td>
-              {canCreateSales(role) && <td><input aria-label={`Cantidad ${product.nombre}`} className="qty-input" type="number" min="0" max={product.stock} value={cart[product.id] || ""} onChange={(event) => setCart({ ...cart, [product.id]: Math.max(0, Number(event.target.value) || 0) })} /></td>}
-              {canManageProducts(role) && <td>{editingProduct?.id === product.id
-                ? <div className="table-actions"><select aria-label="Proveedor" value={editingProduct.proveedor_id} onChange={(e) => setEditingProduct({ ...editingProduct, proveedor_id: e.target.value })}>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><button className="secondary" onClick={() => saveProduct(editingProduct)}>Guardar</button><button className="secondary" onClick={() => setEditingProduct(null)}>Cancelar</button></div>
-                : <div className="table-actions"><button className="secondary" onClick={() => setEditingProduct({ ...product })}>Editar</button><button className="danger" onClick={() => deleteProduct(product)}>Eliminar</button></div>}</td>}
-            </tr>)}
-            {loading && !products.length && <tr><td colSpan="7"><div className="skeleton-row" /></td></tr>}
-            {!loading && !products.length && <tr><td colSpan="7" className="muted">No hay productos para mostrar.</td></tr>}
-          </tbody></table></div>
+          <div className="catalog-toolbar">
+            <div className="search-row"><input placeholder="Buscar por nombre o SKU" value={query} onChange={(event) => { setQuery(event.target.value); setCatalogPage(1); }} /></div>
+            <select aria-label="Filtrar por categoría" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setCatalogPage(1); }}><option value="">Todas las categorías</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
+            <button className={lowStockOnly ? "primary" : "secondary"} onClick={() => { setLowStockOnly((value) => !value); setCatalogPage(1); }}>Solo stock bajo</button>
+            <select aria-label="Ordenar catálogo" value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="name">Nombre</option><option value="price">Precio</option><option value="stock">Stock</option></select>
+            <div className="view-toggle" aria-label="Vista del catálogo"><button className={catalogView === "table" ? "primary" : "secondary"} onClick={() => setCatalogView("table")}>Tabla</button><button className={catalogView === "cards" ? "primary" : "secondary"} onClick={() => setCatalogView("cards")}>Tarjetas</button></div>
+          </div>
+          <div className="catalog-layout">
+            <div className="catalog-content">
+              {loading && <div className="catalog-skeletons"><div className="skeleton-row" /><div className="skeleton-row" /><div className="skeleton-row" /><div className="skeleton-row" /></div>}
+              {!loading && catalogView === "table" && <div className="table-scroll"><table><thead><tr><th>Producto</th><th>SKU</th><th>Categoría</th><th>Precio</th><th>Stock</th>{canCreateSales(role) && <th>Venta</th>}{canManageProducts(role) && <th>Acciones</th>}</tr></thead><tbody>
+                {catalogPageData.items.map((product) => <tr key={product.id}>
+                  <td>{editingProduct?.id === product.id ? <input value={editingProduct.nombre} onChange={(e) => setEditingProduct({ ...editingProduct, nombre: e.target.value })} /> : product.nombre}</td>
+                  <td>{editingProduct?.id === product.id ? <input value={editingProduct.sku} onChange={(e) => setEditingProduct({ ...editingProduct, sku: e.target.value })} /> : product.sku}</td>
+                  <td>{editingProduct?.id === product.id ? <select value={editingProduct.categoria_id} onChange={(e) => setEditingProduct({ ...editingProduct, categoria_id: e.target.value })}>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select> : product.categoria}</td>
+                  <td>{editingProduct?.id === product.id ? <input type="number" min="0" step="0.01" value={editingProduct.precio} onChange={(e) => setEditingProduct({ ...editingProduct, precio: e.target.value })} /> : displayCurrency(product.precio)}</td>
+                  <td>{editingProduct?.id === product.id ? <input type="number" min="0" value={editingProduct.stock} onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })} /> : <span className={`stock-chip ${Number(product.stock) <= 0 ? "out" : Number(product.stock) < 10 ? "low" : "high"}`}>{Number(product.stock) <= 0 ? "Agotado" : Number(product.stock) < 10 ? "Stock bajo" : "Stock alto"} · {product.stock}</span>}</td>
+                  {canCreateSales(role) && <td><button className="primary add-button" disabled={Number(product.stock) <= 0 || (cart[product.id] || 0) >= Number(product.stock)} onClick={() => addToCart(product)}>+ Agregar</button></td>}
+                  {canManageProducts(role) && <td>{editingProduct?.id === product.id
+                    ? <div className="table-actions"><select aria-label="Proveedor" value={editingProduct.proveedor_id} onChange={(e) => setEditingProduct({ ...editingProduct, proveedor_id: e.target.value })}>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><button className="secondary" onClick={() => saveProduct(editingProduct)}>Guardar</button><button className="secondary" onClick={() => setEditingProduct(null)}>Cancelar</button></div>
+                    : <div className="table-actions"><button className="secondary" onClick={() => setEditingProduct({ ...product })}>Editar</button><button className="danger" onClick={() => deleteProduct(product)}>Eliminar</button></div>}</td>}
+                </tr>)}
+                {!catalogPageData.items.length && <tr><td colSpan={canManageProducts(role) ? 7 : canCreateSales(role) ? 6 : 5} className="muted">No hay productos para mostrar.</td></tr>}
+              </tbody></table></div>}
+              {!loading && catalogView === "cards" && <div className="product-card-grid">{catalogPageData.items.map((product) => <article className="product-card" key={product.id}>
+                <div><strong>{product.nombre}</strong><span className="muted">{product.sku} · {product.categoria || "Abarrotes"}</span></div>
+                <div className="card-stock"><strong>{displayCurrency(product.precio)}</strong><span className={`stock-chip ${Number(product.stock) <= 0 ? "out" : Number(product.stock) < 10 ? "low" : "high"}`}>Stock · {product.stock}</span></div>
+                {canCreateSales(role) && <button className="primary add-button" disabled={Number(product.stock) <= 0 || (cart[product.id] || 0) >= Number(product.stock)} onClick={() => addToCart(product)}>+ Agregar</button>}
+                {canManageProducts(role) && <div className="table-actions"><button className="secondary" onClick={() => setEditingProduct({ ...product })}>Editar</button><button className="danger" onClick={() => deleteProduct(product)}>Eliminar</button></div>}
+              </article>)}</div>}
+              <div className="pagination"><span>Mostrando {filteredProducts.length ? catalogPageData.start + 1 : 0}-{catalogPageData.end} de {filteredProducts.length}</span><div><button className="secondary" disabled={catalogPageData.page <= 1} onClick={() => setCatalogPage((page) => page - 1)}>Anterior</button><button className="secondary" disabled={catalogPageData.page >= catalogPageData.pageCount} onClick={() => setCatalogPage((page) => page + 1)}>Siguiente</button></div></div>
+            </div>
+            {canCreateSales(role) && <aside className="sale-ticket"><div className="ticket-heading"><p className="eyebrow">TICKET</p><h3>Venta actual</h3></div>
+              {Object.entries(cart).length ? Object.entries(cart).map(([productId, quantity]) => {
+                const product = products.find((item) => item.id === productId);
+                if (!product) return null;
+                return <div className="ticket-item" key={productId}><div><strong>{product.nombre}</strong><span>{displayCurrency(product.precio)} c/u</span></div><div className="ticket-controls"><button aria-label={`Reducir ${product.nombre}`} onClick={() => changeCartQuantity(product, quantity - 1)}>−</button><span>{quantity}</span><button aria-label={`Aumentar ${product.nombre}`} disabled={quantity >= Number(product.stock)} onClick={() => changeCartQuantity(product, quantity + 1)}>+</button></div><div className="ticket-subtotal"><strong>{displayCurrency(product.precio * quantity)}</strong><button className="text-danger" onClick={() => removeFromCart(productId)}>Quitar</button></div></div>;
+              }) : <p className="muted">Agrega productos al ticket.</p>}
+              <div className="ticket-total"><span>Total</span><strong>{displayCurrency(total)}</strong></div>
+              <button className="primary full" disabled={!total} onClick={submitSale}>Registrar venta</button>
+            </aside>}
+          </div>
           {canManageProducts(role) && <details className="form-disclosure"><summary>Agregar producto</summary><form className="product-form" onSubmit={createProduct}>
             <label>Nombre<input required value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} /></label>
             <label>SKU<input required value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></label>
@@ -424,15 +526,17 @@ function App() {
             <label>Proveedor<select required value={form.proveedor_id} onChange={(e) => setForm({ ...form, proveedor_id: e.target.value })}><option value="">Selecciona un proveedor</option>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></label>
             <button className="primary">Guardar producto</button>
           </form></details>}
-          {canCreateSales(role) && <div className="cart-bar"><span>Total estimado <strong>{displayCurrency(total)}</strong></span><button className="primary" disabled={!total} onClick={submitSale}>Registrar venta</button></div>}
         </section>
         <div className="grid-two">
-          <section className="panel"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div></div>
+          <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.exchange} onClick={() => toggleSection("exchange")}><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div><span className={openSections.exchange ? "arrow open" : "arrow"}>⌄</span></button>
+            {openSections.exchange && <>
             {exchangeLoading && <div className="skeleton-row" />}
             {rates && <><div className="rates">{[["MXN", 1], ["USD", rates.rates?.USD], ["EUR", rates.rates?.EUR]].map(([rateCurrency, value]) => <div key={rateCurrency}><span>{rateCurrency}</span><strong>{rateCurrency === "MXN" ? "1.0000" : Number(value).toFixed(4)}</strong></div>)}</div><p className="muted">Fecha de cotización: {rates.date}</p></>}
             {!rates && !exchangeLoading && <p className="muted">Tipo de cambio no disponible.</p>}
+            </>}
           </section>
-          <section className="panel weather-card"><div className="section-heading"><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Clima</h2></div><button className="secondary" onClick={() => {
+          <section className="panel weather-card collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.weather} onClick={() => toggleSection("weather")}><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Clima</h2></div><span className={openSections.weather ? "arrow open" : "arrow"}>⌄</span></button>
+            {openSections.weather && <><div className="section-heading"><button className="secondary" onClick={() => {
             if (navigator.geolocation) navigator.geolocation.getCurrentPosition(
               (position) => loadWeather(position.coords.latitude, position.coords.longitude),
               () => loadWeather(20.5888, -100.3899, "Ubicación no disponible, mostrando Querétaro")
@@ -442,6 +546,7 @@ function App() {
               const [condition, icon] = weatherPresentation(weather.current.weather_code);
               return <div className="weather-reading"><span className="weather-icon" aria-hidden="true">{icon}</span><div><strong>{Number(weather.current.temperature_2m).toFixed(1)}°C</strong><span>{condition} · Humedad {weather.current.relative_humidity_2m}%</span><small>{weatherLocation}</small>{weatherNotice && <em>{weatherNotice}</em>}<small>Actualización: {weatherUpdated?.toLocaleTimeString("es-MX")}</small></div></div>;
             })() : <div className="skeleton-row" />}
+            </>}
           </section>
         </div>
         {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ASISTENTE IA</p><h2>Asistente de ventas inteligente</h2></div></div>
@@ -457,15 +562,21 @@ function App() {
           <form className="search-row" onSubmit={askAssistant}><input placeholder="Ej. ¿Qué puedo vender con el café?" value={chatText} onChange={(e) => setChatText(e.target.value)} required /><button className="primary" disabled={chatLoading}>{chatLoading ? "Consultando…" : "Preguntar"}</button></form>
           {chatLoading && <p className="muted" role="status" aria-live="polite">Consultando…</p>}
         </section>}
-        {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">AGENTE PREDICTIVO</p><h2>Reabasto recomendado</h2></div><button className="secondary" onClick={loadForecast}>Analizar demanda</button></div>
+        {role === "Administrador" && <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.forecast} onClick={() => toggleSection("forecast")}><div><p className="eyebrow">AGENTE PREDICTIVO</p><h2>Reabasto recomendado</h2></div><span className={openSections.forecast ? "arrow open" : "arrow"}>⌄</span></button>
+          {openSections.forecast && <><div className="section-heading"><button className="secondary" onClick={loadForecast}>Analizar demanda</button></div>
           <div className="forecast-list">{forecast.map((item) => <div className="forecast-row" key={item.producto_id}><div><strong>{item.nombre}</strong><span>{item.unidades_vendidas} unidades en 30 días · {item.dias_hasta_agotarse ?? "—"} días de stock</span></div><div className="bar-track"><span style={{ width: `${Math.min(100, 100 / Math.max(1, item.dias_hasta_agotarse || 1))}%` }} /></div><em>{item.recomendacion}</em></div>)}{!forecast.length && <p className="muted">Ejecuta el análisis para ver riesgo de agotamiento.</p>}</div>
+          </>}
         </section>}
-        <section className="panel"><div className="section-heading"><div><p className="eyebrow">HISTORIAL</p><h2>Ventas recientes</h2></div><button className="secondary" onClick={loadSales}>Actualizar</button></div>
+        <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.history} onClick={() => toggleSection("history")}><div><p className="eyebrow">HISTORIAL</p><h2>Ventas recientes</h2></div><span className={openSections.history ? "arrow open" : "arrow"}>⌄</span></button>
+          {openSections.history && <><div className="section-heading"><button className="secondary" onClick={loadSales}>Actualizar</button></div>
           <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Vendedor</th><th>Artículos</th><th>Total</th><th>Estado</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{new Date(sale.fecha).toLocaleString("es-MX")}</td><td>{sale.vendedor_nombre || users.find(u => u.id === sale.vendedor_id)?.nombre || sale.vendedor_id}</td><td>{sale.items.map((item) => `${item.nombre} × ${item.cantidad}`).join(", ")}</td><td>{displayCurrency(sale.total)}</td><td>{sale.estado}</td></tr>)}{!sales.length && <tr><td colSpan="5" className="muted">Aún no hay ventas.</td></tr>}</tbody></table></div>
+          </>}
         </section>
-        {role === "Administrador" && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ADMINISTRACIÓN</p><h2>Usuarios y roles</h2></div></div>
+        {role === "Administrador" && <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.admin} onClick={() => toggleSection("admin")}><div><p className="eyebrow">ADMINISTRACIÓN</p><h2>Usuarios y roles</h2></div><span className={openSections.admin ? "arrow open" : "arrow"}>⌄</span></button>
+          {openSections.admin && <>
           <form className="product-form" onSubmit={createUser}><input placeholder="Nombre" required value={newUser.nombre} onChange={(e) => setNewUser({ ...newUser, nombre: e.target.value })} /><input type="email" placeholder="Correo" required value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /><input type="password" placeholder="Contraseña (mín. 10)" minLength="10" required value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /><select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}><option value="Administrador">Administrador</option><option value="Vendedor">Vendedor</option><option value="Consultor">Consultor</option></select><button className="primary">Crear usuario</button></form>
           <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Acción</th></tr></thead><tbody>{users.map((item) => <tr key={item.id}><td>{item.nombre}</td><td>{item.email}</td><td><select value={item.role} onChange={(e) => changeUserRole(item, e.target.value)}><option>Administrador</option><option>Vendedor</option><option>Consultor</option></select></td><td><button className="danger" onClick={() => deleteUser(item)}>Eliminar</button></td></tr>)}</tbody></table></div>
+          </>}
         </section>}
         {canSeeReports(role) && <section className="panel"><div><p className="eyebrow">CONSULTAS AVANZADAS</p><h2>Reportes</h2></div>
           <div className="report-filters"><input aria-label="Desde" type="datetime-local" value={reportFilters.desde} onChange={(e) => setReportFilters({ ...reportFilters, desde: e.target.value })} /><input aria-label="Hasta" type="datetime-local" value={reportFilters.hasta} onChange={(e) => setReportFilters({ ...reportFilters, hasta: e.target.value })} /><input placeholder="ID vendedor" value={reportFilters.vendedor_id} onChange={(e) => setReportFilters({ ...reportFilters, vendedor_id: e.target.value })} /><select value={reportFilters.categoria_id} onChange={(e) => setReportFilters({ ...reportFilters, categoria_id: e.target.value })}><option value="">Todas las categorías</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><input placeholder="ID producto" value={reportFilters.producto_id} onChange={(e) => setReportFilters({ ...reportFilters, producto_id: e.target.value })} /></div>

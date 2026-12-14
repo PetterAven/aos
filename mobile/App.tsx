@@ -134,12 +134,42 @@ export default function App() {
   const [userDraft, setUserDraft] = useState({ nombre: "", email: "", password: "", role: "Vendedor" as Role });
   const [view, setView] = useState<DashboardTab>("inicio");
   const [currency, setCurrency] = useState<"MXN" | "USD" | "EUR">("MXN");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogCategory, setCatalogCategory] = useState("");
+  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [catalogSort, setCatalogSort] = useState<"name" | "price" | "stock">("name");
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [ticketOpen, setTicketOpen] = useState(false);
   const token = session?.access_token;
   const role = session?.user.role;
   const total = useMemo(() => Object.entries(cart).reduce((sum, [id, quantity]) => {
     const product = products.find((item) => item.id === id);
     return sum + Number(product?.precio || 0) * quantity;
   }, 0), [cart, products]);
+  const catalogCategories = useMemo(
+    () => Array.from(new Set(products.map((product) => product.categoria).filter((category): category is string => typeof category === "string"))),
+    [products]
+  );
+  const filteredCatalog = useMemo(() => {
+    const search = catalogSearch.trim().toLocaleLowerCase("es");
+    const filtered = products.filter((product) => {
+      if (catalogCategory && product.categoria !== catalogCategory) return false;
+      if (lowStockOnly && !(Number(product.stock) < 10)) return false;
+      if (!search) return true;
+      return `${product.nombre} ${product.sku}`.toLocaleLowerCase("es").includes(search);
+    });
+    return [...filtered].sort((left, right) => {
+      if (catalogSort === "price") return Number(left.precio) - Number(right.precio);
+      if (catalogSort === "stock") return Number(left.stock) - Number(right.stock);
+      return left.nombre.localeCompare(right.nombre, "es", { sensitivity: "base" });
+    });
+  }, [products, catalogSearch, catalogCategory, lowStockOnly, catalogSort]);
+  const catalogPageData = useMemo(() => {
+    const pageCount = Math.max(1, Math.ceil(filteredCatalog.length / 15));
+    const safePage = Math.min(Math.max(1, catalogPage), pageCount);
+    const start = (safePage - 1) * 15;
+    return { page: safePage, pageCount, start, end: Math.min(start + 15, filteredCatalog.length), items: filteredCatalog.slice(start, start + 15) };
+  }, [filteredCatalog, catalogPage]);
   const tabs: DashboardTab[] = ["inicio", "catalogo", "escanear", "ventas", "asistente"];
   if (role === "Administrador" || role === "Consultor") tabs.push("reportes");
   if (role === "Administrador") tabs.push("admin");
@@ -208,12 +238,47 @@ export default function App() {
     return () => { active = false; clearInterval(interval); };
   }, [token]);
 
+  function addToCart(product: Product) {
+    const quantity = cart[product.id] || 0;
+    if (quantity >= Number(product.stock)) {
+      setError(`Solo hay ${Number(product.stock)} unidades de ${product.nombre}.`);
+      return;
+    }
+    setCart({ ...cart, [product.id]: quantity + 1 });
+  }
+
+  function changeCartQuantity(product: Product, quantity: number) {
+    if (quantity <= 0) {
+      const next = { ...cart };
+      delete next[product.id];
+      setCart(next);
+      return;
+    }
+    if (quantity > Number(product.stock)) {
+      setError(`Solo hay ${Number(product.stock)} unidades de ${product.nombre}.`);
+      return;
+    }
+    setCart({ ...cart, [product.id]: quantity });
+  }
+
   async function submitSale() {
     const items = Object.entries(cart).filter(([, quantity]) => quantity > 0).map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
     try {
       await request(SALES_API, "/api/sales", token, { method: "POST", body: JSON.stringify({ items }) });
       setCart({}); Alert.alert("Venta registrada", "El inventario se descontó de forma atómica."); await refresh();
-    } catch (issue) { setError((issue as Error).message); }
+    } catch (issue) {
+      const err = issue as Error & { status?: number };
+      if (err.message.toLocaleLowerCase().includes("stock insuficiente")) {
+        const insufficient = items
+          .map((item) => products.find((product) => product.id === item.producto_id))
+          .find((product) => product && (cart[product.id] || 0) > Number(product.stock));
+        setError(insufficient
+          ? `Solo hay ${Number(insufficient.stock)} unidades de ${insufficient.nombre}.`
+          : "El stock cambió antes de registrar la venta. Revisa las unidades disponibles.");
+      } else {
+        setError(err.message);
+      }
+    }
   }
 
   async function saveProduct() {
@@ -388,12 +453,32 @@ export default function App() {
       {!!error && <Text style={styles.error}>{error}</Text>}
       {view === "catalogo" && <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.rowBetween}><Text style={styles.heading}>Productos</Text><View style={styles.row}><Button title={currency} secondary onPress={() => setCurrency(currency === "MXN" ? "USD" : currency === "USD" ? "EUR" : "MXN")} /><Button title={loading ? "Cargando" : "Actualizar"} secondary onPress={refresh} /></View></View>
-        {products.map((product) => <View key={product.id} style={styles.productCard}>
+        <View style={styles.card}>
+          <Field placeholder="Buscar por nombre o SKU" value={catalogSearch} onChangeText={(value) => { setCatalogSearch(value); setCatalogPage(1); }} />
+          <View style={styles.rowWrap}>
+            <TouchableOpacity onPress={() => { setCatalogCategory(""); setCatalogPage(1); }}><Text style={[styles.filterChip, !catalogCategory && styles.filterChipActive]}>{catalogCategory ? "Todas las categorías" : "Todas las categorías"}</Text></TouchableOpacity>
+            {catalogCategories.map((category) => <TouchableOpacity key={category} onPress={() => { setCatalogCategory(category); setCatalogPage(1); }}><Text style={[styles.filterChip, catalogCategory === category && styles.filterChipActive]}>{category}</Text></TouchableOpacity>)}
+          </View>
+          <View style={styles.rowWrap}>
+            <TouchableOpacity onPress={() => { setLowStockOnly((value) => !value); setCatalogPage(1); }}><Text style={[styles.filterChip, lowStockOnly && styles.filterChipActive]}>{lowStockOnly ? "✓ Solo stock bajo" : "Solo stock bajo"}</Text></TouchableOpacity>
+            {(["name", "price", "stock"] as const).map((sort) => <TouchableOpacity key={sort} onPress={() => setCatalogSort(sort)}><Text style={[styles.filterChip, catalogSort === sort && styles.filterChipActive]}>{sort === "name" ? "Nombre" : sort === "price" ? "Precio" : "Stock"}</Text></TouchableOpacity>)}
+          </View>
+        </View>
+        {loading && <><View style={styles.skeletonCard} /><View style={styles.skeletonCard} /><View style={styles.skeletonCard} /></>}
+        {!loading && catalogPageData.items.map((product) => <View key={product.id} style={styles.productCard}>
           <View style={styles.flex}><Text style={styles.productName}>{product.nombre}</Text><Text style={styles.muted}>{product.sku} · {product.categoria || "Abarrotes"}</Text><Text style={[styles.stockChip, product.stock <= 0 ? styles.stockOut : product.stock < 10 ? styles.stockLow : styles.stockHigh]}>{product.stock <= 0 ? "Agotado" : product.stock < 10 ? "Stock bajo" : "Stock alto"} · {product.stock}</Text><Text style={styles.price}>{displayPrice(product.precio)}</Text></View>
-          {(role === "Vendedor" || role === "Administrador") && <View style={styles.qtyControls}><TouchableOpacity onPress={() => setCart({ ...cart, [product.id]: Math.max(0, (cart[product.id] || 0) - 1) })}><Text style={styles.qtyButton}>−</Text></TouchableOpacity><Text style={styles.quantity}>{cart[product.id] || 0}</Text><TouchableOpacity onPress={() => setCart({ ...cart, [product.id]: Math.min(product.stock, (cart[product.id] || 0) + 1) })}><Text style={styles.qtyButton}>+</Text></TouchableOpacity></View>}
+          {(role === "Vendedor" || role === "Administrador") && <TouchableOpacity disabled={product.stock <= 0 || (cart[product.id] || 0) >= product.stock} onPress={() => addToCart(product)}><Text style={[styles.addButton, (product.stock <= 0 || (cart[product.id] || 0) >= product.stock) && styles.disabledText]}>{(cart[product.id] || 0) ? `+ Agregar (${cart[product.id]})` : "+ Agregar"}</Text></TouchableOpacity>}
           {role === "Administrador" && <View style={styles.row}><Button title="Editar" secondary onPress={() => { setEditingProduct(product.id); setProductDraft({ nombre: product.nombre, sku: product.sku, precio: String(product.precio), stock: String(product.stock), categoria_id: product.categoria_id, proveedor_id: product.proveedor_id }); }} /><Button title="Eliminar" secondary onPress={() => deleteProduct(product)} /></View>}
         </View>)}
-        {(role === "Administrador" || role === "Vendedor") && <View style={styles.card}><Text style={styles.heading}>Venta actual · {displayPrice(total)}</Text><Button title="Registrar venta" onPress={submitSale} disabled={!total} /></View>}
+        <View style={styles.pagination}><Text style={styles.muted}>Mostrando {filteredCatalog.length ? catalogPageData.start + 1 : 0}-{catalogPageData.end} de {filteredCatalog.length}</Text><View style={styles.row}><Button title="Anterior" secondary disabled={catalogPageData.page <= 1} onPress={() => setCatalogPage((page) => page - 1)} /><Button title="Siguiente" secondary disabled={catalogPageData.page >= catalogPageData.pageCount} onPress={() => setCatalogPage((page) => page + 1)} /></View></View>
+        {(role === "Administrador" || role === "Vendedor") && <View style={styles.mobileTicket}>
+          <TouchableOpacity onPress={() => setTicketOpen((value) => !value)} style={styles.ticketHeader}><Text style={styles.heading}>Venta actual · {displayPrice(total)}</Text><Text style={styles.muted}>{ticketOpen ? "Cerrar" : "Abrir"}</Text></TouchableOpacity>
+          {ticketOpen && <View style={styles.ticketBody}>{Object.entries(cart).map(([productId, quantity]) => {
+            const product = products.find((item) => item.id === productId);
+            if (!product) return null;
+            return <View key={productId} style={styles.ticketItem}><View style={styles.flex}><Text style={styles.productName}>{product.nombre}</Text><Text style={styles.muted}>Subtotal: {displayPrice(product.precio * quantity)}</Text></View><View style={styles.qtyControls}><TouchableOpacity onPress={() => changeCartQuantity(product, quantity - 1)}><Text style={styles.qtyButton}>−</Text></TouchableOpacity><Text style={styles.quantity}>{quantity}</Text><TouchableOpacity disabled={quantity >= product.stock} onPress={() => changeCartQuantity(product, quantity + 1)}><Text style={styles.qtyButton}>+</Text></TouchableOpacity></View><TouchableOpacity onPress={() => changeCartQuantity(product, 0)}><Text style={styles.removeText}>Quitar</Text></TouchableOpacity></View>;
+          })}{Object.keys(cart).length === 0 && <Text style={styles.muted}>Agrega productos al ticket.</Text>}<Button title="Registrar venta" onPress={submitSale} disabled={!total} /></View>}
+        </View>}
         {role === "Administrador" && <View style={styles.card}><Text style={styles.heading}>{editingProduct ? "Editar producto" : "Nuevo producto"}</Text>{(["nombre", "sku", "precio", "stock", "categoria_id", "proveedor_id"] as const).map((key) => <Field key={key} placeholder={key} value={productDraft[key]} onChangeText={(value) => setProductDraft({ ...productDraft, [key]: value })} />)}<Button title="Guardar producto" onPress={saveProduct} /></View>}
         <View style={styles.card}><Text style={styles.heading}>Tipo de cambio</Text>{exchangeLoading && <Text style={styles.muted}>Consultando…</Text>}{!!exchange && <><Text style={styles.muted}>MXN 1.0000 · USD {exchange.rates.USD?.toFixed(4)} · EUR {exchange.rates.EUR?.toFixed(4)}</Text><Text style={styles.muted}>Fecha de cotización: {exchange.date}</Text></>}</View>
         <View style={styles.card}><View style={styles.rowBetween}><Text style={styles.heading}>Clima</Text><Button title="Actualizar" secondary onPress={async () => {
@@ -530,6 +615,18 @@ const styles = StyleSheet.create({
   qtyButton: { backgroundColor: "#e9f2f7", overflow: "hidden", borderRadius: 9, paddingHorizontal: 10, paddingVertical: 3, color: "#153a5b", fontSize: 21, fontWeight: "800" },
   quantity: { fontWeight: "700" },
   card: { backgroundColor: "white", borderRadius: 12, padding: 15, gap: 10 },
+  rowWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  filterChip: { backgroundColor: "#e8f0f5", color: "#153a5b", borderRadius: 999, overflow: "hidden", paddingHorizontal: 9, paddingVertical: 7, fontSize: 11, fontWeight: "700" },
+  filterChipActive: { backgroundColor: "#14385C", color: "white" },
+  addButton: { backgroundColor: "#14385C", color: "white", borderRadius: 8, overflow: "hidden", paddingHorizontal: 9, paddingVertical: 9, fontWeight: "800", fontSize: 12 },
+  disabledText: { opacity: 0.5 },
+  pagination: { alignItems: "center", gap: 8, paddingVertical: 8 },
+  skeletonCard: { height: 96, borderRadius: 12, backgroundColor: "#e7eef3" },
+  mobileTicket: { position: "absolute", left: 8, right: 8, bottom: 8, backgroundColor: "white", borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, elevation: 8, maxHeight: "65%", borderWidth: 1, borderColor: "#dfeaf0" },
+  ticketHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  ticketBody: { gap: 8, maxHeight: 360 },
+  ticketItem: { flexDirection: "row", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: "#edf2f5", paddingTop: 8 },
+  removeText: { color: "#9f3232", fontWeight: "700", fontSize: 12 },
   input: { borderWidth: 1, borderColor: "#d5e0e7", borderRadius: 8, backgroundColor: "white", paddingHorizontal: 12, paddingVertical: 11, color: "#173a54" },
   button: { backgroundColor: "#153a5b", paddingVertical: 11, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   secondaryButton: { backgroundColor: "#e8f0f5" },

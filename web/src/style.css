@@ -113,6 +113,41 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .chat-bubble strong { font-size: 11px; color: #50687a; text-transform: uppercase; letter-spacing: .05em; }
 .chat-bubble p { margin: 0; line-height: 1.5; color: #172d40; }
 
+.collapsible-card { padding: 0; overflow: hidden; }
+.collapse-heading { width: 100%; background: white; color: #172d40; border-radius: 0; display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 18px 22px; }
+.collapse-heading h2 { margin: 3px 0 0; }
+.collapse-heading + * { padding: 0 22px 22px; }
+.collapse-heading .arrow { font-size: 26px; color: #3481aa; transition: transform .15s ease; }
+.collapse-heading .arrow.open { transform: rotate(180deg); }
+.catalog-toolbar { display: grid; grid-template-columns: 1.4fr 180px 140px 150px auto; gap: 8px; align-items: end; margin-bottom: 14px; }
+.catalog-toolbar .search-row { margin: 0; }
+.catalog-toolbar .search-row input { width: 100%; }
+.view-toggle { display: flex; gap: 5px; }
+.view-toggle button { padding: 10px 12px; }
+.catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.catalog-content { min-width: 0; }
+.sale-ticket { position: sticky; top: 18px; border: 1px solid #dfeaf0; border-radius: 12px; padding: 15px; background: #f8fbfd; box-shadow: 0 8px 22px #14385c10; }
+.ticket-heading h3 { margin: 2px 0 12px; color: #14385C; }
+.ticket-item { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-top: 1px solid #e5edf2; padding: 10px 0; }
+.ticket-item > div:first-child { display: grid; gap: 3px; }
+.ticket-item > div:first-child span { color: #718493; font-size: 11px; }
+.ticket-controls { display: flex; align-items: center; gap: 7px; }
+.ticket-controls button { width: 30px; height: 30px; padding: 0; background: #e8f0f5; color: #153a5b; }
+.ticket-subtotal { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+.text-danger { background: transparent; color: #9f3232; padding: 4px; }
+.ticket-total { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #dfe8ee; padding: 12px 0; }
+.ticket-total strong { color: #14385C; font: 800 20px Manrope, sans-serif; }
+.add-button { padding: 8px 10px; white-space: nowrap; }
+.pagination { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; color: #718493; font-size: 12px; }
+.pagination div { display: flex; gap: 6px; }
+.pagination button { padding: 8px 10px; }
+.catalog-skeletons { display: grid; gap: 8px; }
+.catalog-skeletons .skeleton-row { height: 48px; }
+.product-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.product-card { border: 1px solid #e1eaf0; border-radius: 12px; padding: 12px; display: grid; gap: 9px; background: #fff; }
+.product-card > div:first-child { display: grid; gap: 3px; }
+.card-stock { display: flex; justify-content: space-between; align-items: center; }
+
 @media (max-width: 760px) {
   .topbar { height: auto; padding: 14px 20px; align-items: flex-start; }
   .profile { align-items: flex-end; flex-direction: column; gap: 7px; }
@@ -127,4 +162,11 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
   .search-row, .weather-form { flex-wrap: wrap; }
   .search-row input { min-width: 100%; }
   .weather-form input { flex: 1; width: 40%; }
+  .catalog-toolbar { grid-template-columns: 1fr 1fr; }
+  .catalog-toolbar .search-row { grid-column: 1 / -1; }
+  .catalog-toolbar .view-toggle { justify-content: flex-end; }
+  .catalog-layout { display: block; }
+  .sale-ticket { position: fixed; z-index: 20; left: 8px; right: 8px; bottom: 8px; max-height: 42vh; overflow-y: auto; border-radius: 14px; box-shadow: 0 -10px 30px #14385c26; }
+  .product-card-grid { grid-template-columns: 1fr; }
+  .pagination { align-items: flex-start; flex-direction: column; margin-bottom: 180px; }
 }
