@@ -5,6 +5,10 @@ import QRCode from "qrcode";
 import { canCreateSales, canManageProducts, canSeeReports, formatCurrency } from "./lib/access";
 import { apiErrorMessage } from "./lib/api-error";
 import { filterAndSortProducts, paginateProducts } from "./lib/catalog";
+import { Login } from "./components/Login";
+import { Logo } from "./components/Logo";
+import { Navigation } from "./components/Navigation";
+import { normalizeView } from "./lib/navigation";
 import "./style.css";
 
 const PRODUCTS_API = import.meta.env.VITE_PRODUCTS_API_URL || "";
@@ -54,11 +58,6 @@ async function listAllProducts(token, search) {
   }
 }
 
-function Logo() {
-  const [visible, setVisible] = useState(true);
-  return visible ? <img className="brand-logo" src="/assets/logo.png" alt="Omnimex" onError={() => setVisible(false)} /> : <span className="brand-mark">O</span>;
-}
-
 function weatherPresentation(code) {
   if (code === 0) return ["Despejado", "☀"];
   if ([1, 2].includes(code)) return ["Parcialmente nublado", "🌤"];
@@ -68,28 +67,6 @@ function weatherPresentation(code) {
   if ([71, 73, 75, 77, 85, 86].includes(code)) return ["Nieve", "❄"];
   if ([95, 96, 99].includes(code)) return ["Tormenta", "⛈"];
   return ["Clima disponible", "🌡"];
-}
-
-function Login({ onLogin, busy, error }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  return (
-    <main className="login-shell">
-      <section className="login-card">
-        <Logo />
-        <p className="eyebrow">GESTIÓN COMERCIAL</p>
-        <h1>Bienvenido a Omnimex</h1>
-        <p className="muted">Inicia sesión con tu cuenta de vendedor, consultor o administrador.</p>
-        <form onSubmit={(event) => { event.preventDefault(); onLogin(email, password); }}>
-          <label>Correo electrónico<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-          <label>Contraseña<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-          {error && <p className="notice error">{error}</p>}
-          <button className="primary full" disabled={busy}>{busy ? "Validando..." : "Entrar"}</button>
-        </form>
-        <small>Autenticación segura con JWT</small>
-      </section>
-    </main>
-  );
 }
 
 function App() {
@@ -122,11 +99,15 @@ function App() {
   const [currency, setCurrency] = useState("MXN");
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
+  const [supplierFilter, setSupplierFilter] = useState("");
+  const [priceMin, setPriceMin] = useState("");
+  const [priceMax, setPriceMax] = useState("");
   const [lowStockOnly, setLowStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState("name");
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogView, setCatalogView] = useState("table");
   const [ticketOpen, setTicketOpen] = useState(true);
+  const [saleLoading, setSaleLoading] = useState(false);
   const [openSections, setOpenSections] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem("omnimex-open-sections") || "{}");
@@ -137,6 +118,7 @@ function App() {
   const [form, setForm] = useState({ nombre: "", sku: "", precio: "", stock: "", categoria_id: "", proveedor_id: "" });
   const role = session?.user?.role;
   const token = session?.access_token;
+  const [activeView, setActiveView] = useState(() => window.location.hash.replace("#/", "") || "dashboard");
   const total = useMemo(() => Object.entries(cart).reduce((sum, [id, quantity]) => {
     const product = products.find((item) => item.id === id);
     return sum + (Number(product?.precio || 0) * quantity);
@@ -147,8 +129,8 @@ function App() {
   );
   const lowStockCount = useMemo(() => products.filter((product) => Number(product.stock) > 0 && Number(product.stock) < 10).length, [products]);
   const filteredProducts = useMemo(
-    () => filterAndSortProducts(products, { search: query, categoryId: categoryFilter, lowStock: lowStockOnly, sort: sortBy }),
-    [products, query, categoryFilter, lowStockOnly, sortBy]
+    () => filterAndSortProducts(products, { search: query, categoryId: categoryFilter, supplierId: supplierFilter, lowStock: lowStockOnly, priceMin, priceMax, sort: sortBy }),
+    [products, query, categoryFilter, supplierFilter, lowStockOnly, priceMin, priceMax, sortBy]
   );
   const catalogPageData = useMemo(
     () => paginateProducts(filteredProducts, catalogPage, 15),
@@ -171,6 +153,26 @@ function App() {
       return next;
     });
   }
+
+  function navigate(view) {
+    const allowedView = normalizeView(`#/` + view, role);
+    setActiveView(allowedView);
+    window.history.replaceState(null, "", `#/${allowedView}`);
+    const targetId = allowedView === "pos" || allowedView === "catalog" || allowedView === "inventory" ? "catalog-section"
+      : allowedView === "assistant" ? "assistant-section"
+      : allowedView === "reports" ? "reports-section"
+      : allowedView === "users" ? "users-section"
+      : allowedView === "sales" ? "history-section"
+      : allowedView === "services" ? "services-section"
+      : allowedView;
+    window.requestAnimationFrame(() => document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  useEffect(() => {
+    const onHashChange = () => setActiveView(normalizeView(window.location.hash, role));
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, [role]);
 
   async function login(email, password) {
     setBusy(true); setError("");
@@ -329,10 +331,12 @@ function App() {
   async function submitSale() {
     const items = Object.entries(cart).map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
     if (!items.length) return;
+    if (!window.confirm(`¿Registrar venta por ${displayCurrency(total)}?`)) return;
     setMessage(""); setError("");
+    setSaleLoading(true);
     try {
       await api(SALES_API, "/api/sales", token, { method: "POST", body: JSON.stringify({ items }) });
-      setCart({}); setMessage("Venta registrada y stock actualizado de forma atómica."); await refreshProducts();
+      setCart({}); setMessage(`Venta registrada por ${displayCurrency(total)}. Se actualizaron ${items.length} líneas de inventario.`); await refreshProducts();
     } catch (issue) {
       if (issue.status === 409) {
         let refreshedProducts = products;
@@ -348,6 +352,8 @@ function App() {
       } else {
         setError(issue.message);
       }
+    } finally {
+      setSaleLoading(false);
     }
   }
 
@@ -461,12 +467,18 @@ function App() {
   if (!session) return <Login onLogin={login} busy={busy} error={error} />;
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <div className="brand"><Logo /><div><strong>Omnimex</strong><span>Control de ventas e inventario</span></div></div>
-        <div className="profile"><span className="role-pill">{role}</span><button className="secondary" onClick={() => { localStorage.removeItem("omnimex-session"); setSession(null); }}>Cerrar sesión</button></div>
-      </header>
-      <main className="dashboard">
-        <div className="welcome"><div><p className="eyebrow">PANEL DE CONTROL</p><h1>Hola, {session.user?.nombre || session.user?.email}</h1><p className="muted">Inventario y ventas de Omnimex en un solo lugar.</p></div><div className="header-tools"><label className="currency-picker">Moneda<select value={currency} onChange={(event) => { setCurrency(event.target.value); if (!rates) loadExchange(); }}><option>MXN</option><option>USD</option><option>EUR</option></select></label><div className="stat"><span>Productos visibles</span><strong>{products.length}</strong></div></div></div>
+      <Navigation role={role} activeView={activeView} onNavigate={navigate} />
+      <div className="app-workspace">
+        <header className="topbar">
+          <div className="brand"><Logo /><div><strong>Omnimex</strong><span>Control comercial</span></div></div>
+          <label className="global-search">
+            <span aria-hidden="true">⌕</span>
+            <input aria-label="Búsqueda global por nombre o SKU" placeholder="Buscar producto por nombre o SKU" value={query} onChange={(event) => { setQuery(event.target.value); setCatalogPage(1); }} onKeyDown={(event) => { if (event.key === "Enter") navigate("catalog"); }} />
+          </label>
+          <div className="topbar-status"><span className="connection-status"><i />Servicios conectados</span><span className="role-pill">{role}</span><button className="secondary" onClick={() => { localStorage.removeItem("omnimex-session"); setSession(null); }}>Cerrar sesión</button></div>
+        </header>
+        <main className="dashboard">
+        <div id="dashboard" className="welcome"><div><p className="eyebrow">PANEL DE CONTROL</p><h1>Hola, {session.user?.nombre || session.user?.email}</h1><p className="muted">Operación comercial de Omnimex.</p></div><div className="header-tools"><label className="currency-picker">Moneda<select value={currency} onChange={(event) => { setCurrency(event.target.value); if (!rates) loadExchange(); }}><option>MXN</option><option>USD</option><option>EUR</option></select></label><div className="stat"><span>Productos visibles</span><strong>{products.length}</strong></div></div></div>
         <section className="summary-grid" aria-label="Resumen del inventario">
           <article className="summary-card"><span>Productos</span><strong>{loading ? "…" : products.length}</strong></article>
           <article className="summary-card"><span>Valor del inventario</span><strong>{loading ? "…" : displayCurrency(inventoryValue)}</strong></article>
@@ -474,11 +486,14 @@ function App() {
           <article className="summary-card warning"><span>Stock bajo</span><strong>{lowStockCount}</strong></article>
         </section>
         {(error || message) && <p className={`notice ${error ? "error" : "success"}`}>{error || message}</p>}
-        <section className="panel catalog-panel">
+        <section id="catalog-section" className="panel catalog-panel">
           <div className="section-heading"><div><p className="eyebrow">CATÁLOGO</p><h2>Productos</h2></div><div className="table-actions">{canManageProducts(role) && <button className="secondary" onClick={printProductCodes}>Imprimir códigos</button>}<button className="secondary" onClick={refreshProducts}>{loading ? "Cargando..." : "Actualizar"}</button></div></div>
           <div className="catalog-toolbar">
             <div className="search-row"><input placeholder="Buscar por nombre o SKU" value={query} onChange={(event) => { setQuery(event.target.value); setCatalogPage(1); }} /></div>
             <select aria-label="Filtrar por categoría" value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setCatalogPage(1); }}><option value="">Todas las categorías</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
+            <select aria-label="Filtrar por proveedor" value={supplierFilter} onChange={(event) => { setSupplierFilter(event.target.value); setCatalogPage(1); }}><option value="">Todos los proveedores</option>{suppliers.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select>
+            <input aria-label="Precio mínimo" type="number" min="0" placeholder="Precio mín." value={priceMin} onChange={(event) => { setPriceMin(event.target.value); setCatalogPage(1); }} />
+            <input aria-label="Precio máximo" type="number" min="0" placeholder="Precio máx." value={priceMax} onChange={(event) => { setPriceMax(event.target.value); setCatalogPage(1); }} />
             <button className={lowStockOnly ? "primary" : "secondary"} onClick={() => { setLowStockOnly((value) => !value); setCatalogPage(1); }}>Solo stock bajo</button>
             <select aria-label="Ordenar catálogo" value={sortBy} onChange={(event) => setSortBy(event.target.value)}><option value="name">Nombre</option><option value="price">Precio</option><option value="stock">Stock</option></select>
             <div className="view-toggle" aria-label="Vista del catálogo"><button className={catalogView === "table" ? "primary" : "secondary"} onClick={() => setCatalogView("table")}>Tabla</button><button className={catalogView === "cards" ? "primary" : "secondary"} onClick={() => setCatalogView("cards")}>Tarjetas</button></div>
@@ -516,7 +531,7 @@ function App() {
                 return <div className="ticket-item" key={productId}><div><strong>{product.nombre}</strong><span>{displayCurrency(product.precio)} c/u</span></div><div className="ticket-controls"><button aria-label={`Reducir ${product.nombre}`} onClick={() => changeCartQuantity(product, quantity - 1)}>−</button><span>{quantity}</span><button aria-label={`Aumentar ${product.nombre}`} disabled={quantity >= Number(product.stock)} onClick={() => changeCartQuantity(product, quantity + 1)}>+</button></div><div className="ticket-subtotal"><strong>{displayCurrency(product.precio * quantity)}</strong><button className="text-danger" onClick={() => removeFromCart(productId)}>Quitar</button></div></div>;
               }) : <p className="muted">Agrega productos al ticket.</p>}
               <div className="ticket-total"><span>Total</span><strong>{displayCurrency(total)}</strong></div>
-              <button className="primary full" disabled={!total} onClick={submitSale}>Registrar venta</button>
+              <button className="primary full" disabled={!total || saleLoading} onClick={submitSale}>{saleLoading ? "Registrando..." : "Registrar venta"}</button>
               </div>}
             </aside>}
           </div>
@@ -530,7 +545,7 @@ function App() {
             <button className="primary">Guardar producto</button>
           </form></details>}
         </section>
-        <div className="grid-two">
+        <div id="services-section" className="grid-two">
           <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.exchange} onClick={() => toggleSection("exchange")}><div><p className="eyebrow">SERVICIO EXTERNO</p><h2>Tipo de cambio</h2></div><span className={openSections.exchange ? "arrow open" : "arrow"}>⌄</span></button>
             {openSections.exchange && <>
             {exchangeLoading && <div className="skeleton-row" />}
@@ -552,7 +567,7 @@ function App() {
             </>}
           </section>
         </div>
-        {canCreateSales(role) && <section className="panel"><div className="section-heading"><div><p className="eyebrow">ASISTENTE IA</p><h2>Asistente de ventas inteligente</h2></div></div>
+        {canCreateSales(role) && <section id="assistant-section" className="panel"><div className="section-heading"><div><p className="eyebrow">ASISTENTE IA</p><h2>Asistente de ventas inteligente</h2></div></div>
           <div className="chat-box">
             {chatMessages.map((msg, idx) => (
               <div key={idx} className={`chat-bubble ${msg.role} ${msg.model === "error" ? "error" : ""}`}>
@@ -570,22 +585,24 @@ function App() {
           <div className="forecast-list">{forecast.map((item) => <div className="forecast-row" key={item.producto_id}><div><strong>{item.nombre}</strong><span>{item.unidades_vendidas} unidades en 30 días · {item.dias_hasta_agotarse ?? "—"} días de stock</span></div><div className="bar-track"><span style={{ width: `${Math.min(100, 100 / Math.max(1, item.dias_hasta_agotarse || 1))}%` }} /></div><em>{item.recomendacion}</em></div>)}{!forecast.length && <p className="muted">Ejecuta el análisis para ver riesgo de agotamiento.</p>}</div>
           </>}
         </section>}
-        <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.history} onClick={() => toggleSection("history")}><div><p className="eyebrow">HISTORIAL</p><h2>Ventas recientes</h2></div><span className={openSections.history ? "arrow open" : "arrow"}>⌄</span></button>
+        <section id="history-section" className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.history} onClick={() => toggleSection("history")}><div><p className="eyebrow">HISTORIAL</p><h2>Ventas recientes</h2></div><span className={openSections.history ? "arrow open" : "arrow"}>⌄</span></button>
           {openSections.history && <><div className="section-heading"><button className="secondary" onClick={loadSales}>Actualizar</button></div>
           <div className="table-scroll"><table><thead><tr><th>Fecha</th><th>Vendedor</th><th>Artículos</th><th>Total</th><th>Estado</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{new Date(sale.fecha).toLocaleString("es-MX")}</td><td>{sale.vendedor_nombre || users.find(u => u.id === sale.vendedor_id)?.nombre || sale.vendedor_id}</td><td>{sale.items.map((item) => `${item.nombre} × ${item.cantidad}`).join(", ")}</td><td>{displayCurrency(sale.total)}</td><td>{sale.estado}</td></tr>)}{!sales.length && <tr><td colSpan="5" className="muted">Aún no hay ventas.</td></tr>}</tbody></table></div>
           </>}
         </section>
-        {role === "Administrador" && <section className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.admin} onClick={() => toggleSection("admin")}><div><p className="eyebrow">ADMINISTRACIÓN</p><h2>Usuarios y roles</h2></div><span className={openSections.admin ? "arrow open" : "arrow"}>⌄</span></button>
+        {role === "Administrador" && <section id="users-section" className="panel collapsible-card"><button className="collapse-heading" aria-expanded={!!openSections.admin} onClick={() => toggleSection("admin")}><div><p className="eyebrow">ADMINISTRACIÓN</p><h2>Usuarios y roles</h2></div><span className={openSections.admin ? "arrow open" : "arrow"}>⌄</span></button>
           {openSections.admin && <>
           <form className="product-form" onSubmit={createUser}><input placeholder="Nombre" required value={newUser.nombre} onChange={(e) => setNewUser({ ...newUser, nombre: e.target.value })} /><input type="email" placeholder="Correo" required value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /><input type="password" placeholder="Contraseña (mín. 10)" minLength="10" required value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /><select value={newUser.role} onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}><option value="Administrador">Administrador</option><option value="Vendedor">Vendedor</option><option value="Consultor">Consultor</option></select><button className="primary">Crear usuario</button></form>
           <div className="table-scroll"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Acción</th></tr></thead><tbody>{users.map((item) => <tr key={item.id}><td>{item.nombre}</td><td>{item.email}</td><td><select value={item.role} onChange={(e) => changeUserRole(item, e.target.value)}><option>Administrador</option><option>Vendedor</option><option>Consultor</option></select></td><td><button className="danger" onClick={() => deleteUser(item)}>Eliminar</button></td></tr>)}</tbody></table></div>
           </>}
         </section>}
-        {canSeeReports(role) && <section className="panel"><div><p className="eyebrow">CONSULTAS AVANZADAS</p><h2>Reportes</h2></div>
-          <div className="report-filters"><input aria-label="Desde" type="datetime-local" value={reportFilters.desde} onChange={(e) => setReportFilters({ ...reportFilters, desde: e.target.value })} /><input aria-label="Hasta" type="datetime-local" value={reportFilters.hasta} onChange={(e) => setReportFilters({ ...reportFilters, hasta: e.target.value })} /><input placeholder="ID vendedor" value={reportFilters.vendedor_id} onChange={(e) => setReportFilters({ ...reportFilters, vendedor_id: e.target.value })} /><select value={reportFilters.categoria_id} onChange={(e) => setReportFilters({ ...reportFilters, categoria_id: e.target.value })}><option value="">Todas las categorías</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><input placeholder="ID producto" value={reportFilters.producto_id} onChange={(e) => setReportFilters({ ...reportFilters, producto_id: e.target.value })} /></div>
+        {canSeeReports(role) && <section id="reports-section" className="panel"><div><p className="eyebrow">CONSULTAS AVANZADAS</p><h2>Reportes</h2></div>
+          <div className="report-filters"><input aria-label="Desde" type="datetime-local" value={reportFilters.desde} onChange={(e) => setReportFilters({ ...reportFilters, desde: e.target.value })} /><input aria-label="Hasta" type="datetime-local" value={reportFilters.hasta} onChange={(e) => setReportFilters({ ...reportFilters, hasta: e.target.value })} /><select aria-label="Vendedor" value={reportFilters.vendedor_id} onChange={(e) => setReportFilters({ ...reportFilters, vendedor_id: e.target.value })}><option value="">Todos los vendedores</option>{users.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><select aria-label="Categoría" value={reportFilters.categoria_id} onChange={(e) => setReportFilters({ ...reportFilters, categoria_id: e.target.value })}><option value="">Todas las categorías</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select><select aria-label="Producto" value={reportFilters.producto_id} onChange={(e) => setReportFilters({ ...reportFilters, producto_id: e.target.value })}><option value="">Todos los productos</option>{products.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></div>
           <div className="report-actions">{["sales", "inventory", "top-products", "sales-by-vendor"].map((kind) => <div key={kind}><span>{kind === "sales" ? "Ventas por periodo" : kind === "inventory" ? "Stock bajo" : kind === "top-products" ? "Top productos" : "Ventas por vendedor"}</span><button className="secondary" onClick={() => downloadReport("pdf", kind)}>PDF</button><button className="secondary" onClick={() => downloadReport("xlsx", kind)}>Excel</button></div>)}</div>
         </section>}
+        <section id="help" className="panel"><p className="eyebrow">AYUDA / DEFENSA</p><h2>Operación y arquitectura</h2><p className="muted">Consulta la guía de defensa, documentación SOA, modelos de datos y pruebas en la carpeta docs/ del repositorio.</p><div className="notice">Atajos: usa Tab para navegar, Enter para activar controles y Esc para cerrar confirmaciones del navegador.</div></section>
       </main>
+      </div>
     </div>
   );
 }

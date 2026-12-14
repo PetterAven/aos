@@ -108,6 +108,8 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginValidation, setLoginValidation] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [products, setProducts] = useState<Product[]>([]);
@@ -181,6 +183,15 @@ export default function App() {
     : currency === "MXN" ? formatPrice(value) : "Tipo de cambio sin datos";
 
   async function login() {
+    setLoginValidation("");
+    if (!email.trim()) {
+      setLoginValidation("Ingresa tu correo electrónico.");
+      return;
+    }
+    if (!password) {
+      setLoginValidation("Ingresa tu contraseña.");
+      return;
+    }
     setLoading(true); setError("");
     try {
       const result = await request<any>(SALES_API, "/api/auth/login", undefined, {
@@ -445,11 +456,19 @@ export default function App() {
   if (!session) {
     return (
       <SafeAreaView style={styles.loginPage}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.loginCard}>
-          <Text style={styles.brandTitle}>Omnimex</Text><Text style={styles.muted}>Gestión de ventas e inventario</Text>
-          <Field placeholder="Correo electrónico" keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
-          <Field placeholder="Contraseña" secureTextEntry value={password} onChangeText={setPassword} />
-          {!!error && <Text style={styles.error}>{error}</Text>}
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.loginCard} accessibilityViewIsModal>
+          <Text style={styles.brandTitle}>Omnimex</Text>
+          <Text style={styles.muted}>Gestión de ventas e inventario</Text>
+          <Field placeholder="Correo electrónico" keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="username" value={email} onChangeText={setEmail} />
+          <View style={styles.passwordRow}>
+            <Field placeholder="Contraseña" secureTextEntry={!showPassword} autoComplete="password" textContentType="password" value={password} onChangeText={setPassword} style={styles.passwordInput} />
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"} onPress={() => setShowPassword((visible) => !visible)} style={styles.passwordToggle}>
+              <Text style={styles.passwordToggleText}>{showPassword ? "Ocultar" : "Mostrar"}</Text>
+            </TouchableOpacity>
+          </View>
+          {!!loginValidation && <Text style={styles.error} accessibilityRole="alert">{loginValidation}</Text>}
+          {!!error && <Text style={styles.error} accessibilityRole="alert">{error}</Text>}
+          <Text style={styles.muted}>Usa la cuenta asignada por tu administrador.</Text>
           <Button title={loading ? "Validando..." : "Entrar"} onPress={login} disabled={loading} />
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -637,6 +656,10 @@ const styles = StyleSheet.create({
   ticketItem: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, borderTopWidth: 1, borderTopColor: "#edf2f5", paddingTop: 8 },
   removeText: { color: "#9f3232", fontWeight: "700", fontSize: 12 },
   input: { borderWidth: 1, borderColor: "#d5e0e7", borderRadius: 8, backgroundColor: "white", paddingHorizontal: 12, paddingVertical: 11, color: "#173a54" },
+  passwordRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  passwordInput: { flex: 1 },
+  passwordToggle: { minWidth: 72, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: "#e8f0f5" },
+  passwordToggleText: { color: "#153a5b", fontWeight: "700", fontSize: 12 },
   button: { backgroundColor: "#153a5b", paddingVertical: 11, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   secondaryButton: { backgroundColor: "#e8f0f5" },
   buttonText: { color: "white", fontWeight: "700", fontSize: 13 },

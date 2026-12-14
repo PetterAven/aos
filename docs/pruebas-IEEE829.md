@@ -35,6 +35,8 @@
 | BV-REPORT-02 | Exportación Excel | Reporte de fixture | Workbook válido | Pytest valida bytes XLSX | Pasa |
 | WEB-ACCESS-01 | Reglas de presentación por rol | Roles Admin/Vendedor/Consultor | Acciones según rol | Vitest valida helpers; no inicia navegador ni APIs | Pasa |
 | WEB-FMT-01 | Formato de moneda y tasa ausente | MXN/USD/EUR y valor vacío | Formato regional; no inventa tasa | Vitest valida helpers | Pasa |
+| WEB-CATALOG-01 | Filtros ampliados del catálogo | Categoría, proveedor y rango de precio | Solo devuelve coincidencias con los filtros | Vitest pasa; 3 casos de catálogo | Pasa |
+| WEB-NAV-01 | Navegación por hash y permisos | Rutas users/assistant/reports con distintos roles | Bloquea vistas administrativas al Consultor y permite reportes | Vitest pasa; 3 casos de navegación | Pasa |
 
 ## Ejecución real registrada
 
@@ -43,7 +45,7 @@
 | `backend-productos: npm test -- --runInBand` | **3 suites, 13 pruebas pasaron** |
 | `backend-ventas: python -m pytest -q` | **17 pasaron**, 11 warnings de deprecación de dependencias |
 | `backend-ventas: python -m compileall -q app tests scripts` | Pasó |
-| `web: npm test -- --run` | **2 suites, 6 pruebas pasaron** |
+| `web: npm test -- --run` | **4 suites, 12 pruebas pasaron** |
 | `web: npm run build` | Pasó; Vite generó `dist/` |
 | `mobile: npm run typecheck` | Pasó con `tsc --noEmit` |
 | `mobile: npx expo export --platform android` | Pasó; Metro generó el bundle Android |

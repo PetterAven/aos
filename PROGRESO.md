@@ -86,3 +86,13 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Ajustado el panel lateral y la hoja inferior del ticket para mejorar alineación, área táctil, espaciado y comportamiento responsivo.
 - Conservados controles de cantidad, subtotales, total por moneda, confirmación, mensajes de stock y permisos por rol.
 - Validación final: web 8 pruebas pasan y build pasa; móvil typecheck pasa.
+
+## Rediseño comercial Omnimex 2026-12-14
+
+- Identidad: reemplazados los logos corruptos por versiones transparentes en PNG/SVG con “GESTIÓN DE VENTAS MULTIPLATAFORMA”.
+- Login web: mostrar/ocultar contraseña, validación propia, foco inicial, ayuda de cuenta y `role="alert"`/`aria-live`.
+- Navegación web: barra lateral por rol y ruta hash persistente para dashboard, punto de venta, catálogo, inventario, ventas, usuarios, reportes, IA, servicios y ayuda.
+- Catálogo: filtros por categoría y proveedor, rango de precio y reglas de navegación probadas por rol.
+- Punto de venta: confirmación antes de registrar, estado de carga, detalle de éxito y mensajes de stock más claros.
+- Móvil: login con mostrar/ocultar contraseña y mensajes accesibles; navegación por pestañas conservada y alineada con permisos.
+- Validación: web 12 pruebas pasan y build pasa; móvil typecheck pasa.

@@ -36,3 +36,12 @@ El endpoint interno de productos usa transacción SQL para todas las líneas. Si
 ## URLs de despliegue
 
 Preparación: Render usa `render.yaml` y `backend-productos/Dockerfile`; Railway usa `railway.json` y `backend-ventas/Dockerfile`; Vercel usa `web/vercel.json`. Los dominios publicados se completan tras crear los servicios; no se inventan URLs ni credenciales. Consulte [docs/guia-despliegue.md](./docs/guia-despliegue.md) para los valores a configurar.
+
+## Navegación y diseño Omnimex
+
+- Web: consola con barra lateral y rutas hash (`#/dashboard`, `#/pos`, `#/catalog`, `#/inventory`, `#/sales`, `#/users`, `#/reports`, `#/assistant`, `#/services`, `#/help`) según rol.
+- Punto de venta y catálogo comparten el catálogo real de productos; el ticket respeta stock y moneda seleccionada.
+- Catálogo: búsqueda global por nombre/SKU, categoría, proveedor, rango de precio, stock bajo, orden y paginación.
+- Login: validación local, mostrar/ocultar contraseña, foco visible y mensajes accesibles; no contiene credenciales demo reales.
+- Identidad: logo SVG/PNG transparente con “GESTIÓN DE VENTAS MULTIPLATAFORMA”.
+- Riesgo de sesión: el JWT se conserva en `localStorage` por el flujo actual; la producción debe migrarlo a una sesión HTTP-only o almacenamiento reforzado con refresh/expiración si se habilita.
