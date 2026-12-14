@@ -80,3 +80,9 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Tarjetas plegables para servicios externos e historial, con estado conservado durante la sesión web.
 - Catálogo móvil con búsqueda, filtros, paginación y hoja desplegable de venta actual.
 - Validación: web 8 pruebas pasan y build pasa; móvil typecheck pasa.
+
+## Refinamiento visual del ticket 2026-12-14
+
+- Ajustado el panel lateral y la hoja inferior del ticket para mejorar alineación, área táctil, espaciado y comportamiento responsivo.
+- Conservados controles de cantidad, subtotales, total por moneda, confirmación, mensajes de stock y permisos por rol.
+- Validación final: web 8 pruebas pasan y build pasa; móvil typecheck pasa.

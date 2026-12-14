@@ -113,6 +113,13 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .chat-bubble strong { font-size: 11px; color: #50687a; text-transform: uppercase; letter-spacing: .05em; }
 .chat-bubble p { margin: 0; line-height: 1.5; color: #172d40; }
 
+@media (min-width: 761px) and (max-width: 1050px) {
+  .catalog-layout { grid-template-columns: minmax(0, 1fr) 280px; }
+  .catalog-toolbar { grid-template-columns: 1fr 1fr 1fr; }
+  .catalog-toolbar .search-row { grid-column: 1 / -1; }
+  .product-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .collapsible-card { padding: 0; overflow: hidden; }
 .collapse-heading { width: 100%; background: white; color: #172d40; border-radius: 0; display: flex; align-items: center; justify-content: space-between; text-align: left; padding: 18px 22px; }
 .collapse-heading h2 { margin: 3px 0 0; }
@@ -126,14 +133,20 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .view-toggle button { padding: 10px 12px; }
 .catalog-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .catalog-content { min-width: 0; }
-.sale-ticket { position: sticky; top: 18px; border: 1px solid #dfeaf0; border-radius: 12px; padding: 15px; background: #f8fbfd; box-shadow: 0 8px 22px #14385c10; }
-.ticket-heading h3 { margin: 2px 0 12px; color: #14385C; }
-.ticket-item { display: grid; grid-template-columns: 1fr auto; gap: 8px; border-top: 1px solid #e5edf2; padding: 10px 0; }
+.sale-ticket { position: sticky; top: 18px; width: 100%; max-height: calc(100vh - 36px); overflow-y: auto; border: 1px solid #dfeaf0; border-radius: 14px; padding: 16px; background: #f8fbfd; box-shadow: 0 10px 28px #14385c12; }
+.ticket-heading { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e5edf2; margin: -1px 0 10px; padding-bottom: 8px; }
+.ticket-heading h3 { margin: 2px 0 0; color: #14385C; }
+.ticket-toggle { width: 38px; height: 38px; padding: 0; border-radius: 50%; background: #e8f0f5; color: #153a5b; font-size: 20px; }
+.ticket-content { display: grid; gap: 4px; }
+.ticket-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; border-bottom: 1px solid #e5edf2; padding: 12px 0; }
 .ticket-item > div:first-child { display: grid; gap: 3px; }
+.ticket-item > div:first-child strong { overflow-wrap: anywhere; line-height: 1.25; }
 .ticket-item > div:first-child span { color: #718493; font-size: 11px; }
-.ticket-controls { display: flex; align-items: center; gap: 7px; }
-.ticket-controls button { width: 30px; height: 30px; padding: 0; background: #e8f0f5; color: #153a5b; }
-.ticket-subtotal { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+.ticket-controls { display: flex; align-items: center; justify-content: center; gap: 7px; align-self: start; }
+.ticket-controls button { width: 36px; height: 36px; padding: 0; background: #e8f0f5; color: #153a5b; border-radius: 8px; }
+.ticket-controls span { min-width: 20px; text-align: center; font-weight: 800; }
+.ticket-subtotal { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; min-height: 36px; }
+.ticket-subtotal strong { color: #14385C; }
 .text-danger { background: transparent; color: #9f3232; padding: 4px; }
 .ticket-total { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #dfe8ee; padding: 12px 0; }
 .ticket-total strong { color: #14385C; font: 800 20px Manrope, sans-serif; }
@@ -166,7 +179,18 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
   .catalog-toolbar .search-row { grid-column: 1 / -1; }
   .catalog-toolbar .view-toggle { justify-content: flex-end; }
   .catalog-layout { display: block; }
-  .sale-ticket { position: fixed; z-index: 20; left: 8px; right: 8px; bottom: 8px; max-height: 42vh; overflow-y: auto; border-radius: 14px; box-shadow: 0 -10px 30px #14385c26; }
+  .sale-ticket { position: fixed; z-index: 30; left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 48vh; padding: 10px 12px 12px; border-radius: 16px; overflow-y: auto; box-shadow: 0 -12px 34px #14385c30; }
+  .sale-ticket::before { content: ""; display: block; width: 44px; height: 4px; border-radius: 999px; background: #bacbd6; margin: 0 auto 5px; }
+  .sale-ticket.closed { max-height: 82px; overflow: hidden; }
+  .ticket-heading { position: sticky; top: -10px; z-index: 2; background: #f8fbfd; margin: 0 0 6px; padding: 4px 0 7px; }
+  .ticket-heading h3 { font-size: 17px; }
+  .ticket-toggle { width: 42px; height: 42px; }
+  .ticket-item { grid-template-columns: minmax(0, 1fr) auto; padding: 9px 0; }
+  .ticket-controls button { width: 44px; height: 44px; }
+  .ticket-subtotal { min-height: 44px; }
+  .ticket-subtotal .text-danger { min-height: 44px; padding: 8px 10px; }
+  .sale-ticket .ticket-total { padding: 8px 0; }
+  .sale-ticket .primary.full { min-height: 46px; }
   .product-card-grid { grid-template-columns: 1fr; }
   .pagination { align-items: flex-start; flex-direction: column; margin-bottom: 180px; }
 }

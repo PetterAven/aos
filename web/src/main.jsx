@@ -126,6 +126,7 @@ function App() {
   const [sortBy, setSortBy] = useState("name");
   const [catalogPage, setCatalogPage] = useState(1);
   const [catalogView, setCatalogView] = useState("table");
+  const [ticketOpen, setTicketOpen] = useState(true);
   const [openSections, setOpenSections] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem("omnimex-open-sections") || "{}");
@@ -507,7 +508,8 @@ function App() {
               </article>)}</div>}
               <div className="pagination"><span>Mostrando {filteredProducts.length ? catalogPageData.start + 1 : 0}-{catalogPageData.end} de {filteredProducts.length}</span><div><button className="secondary" disabled={catalogPageData.page <= 1} onClick={() => setCatalogPage((page) => page - 1)}>Anterior</button><button className="secondary" disabled={catalogPageData.page >= catalogPageData.pageCount} onClick={() => setCatalogPage((page) => page + 1)}>Siguiente</button></div></div>
             </div>
-            {canCreateSales(role) && <aside className="sale-ticket"><div className="ticket-heading"><p className="eyebrow">TICKET</p><h3>Venta actual</h3></div>
+            {canCreateSales(role) && <aside className={`sale-ticket ${ticketOpen ? "open" : "closed"}`}><div className="ticket-heading"><div><p className="eyebrow">TICKET</p><h3>Venta actual</h3></div><button type="button" className="ticket-toggle" aria-expanded={ticketOpen} aria-label={ticketOpen ? "Cerrar ticket" : "Abrir ticket"} onClick={() => setTicketOpen((open) => !open)}>{ticketOpen ? "⌄" : "⌃"}</button></div>
+              {ticketOpen && <div className="ticket-content">
               {Object.entries(cart).length ? Object.entries(cart).map(([productId, quantity]) => {
                 const product = products.find((item) => item.id === productId);
                 if (!product) return null;
@@ -515,6 +517,7 @@ function App() {
               }) : <p className="muted">Agrega productos al ticket.</p>}
               <div className="ticket-total"><span>Total</span><strong>{displayCurrency(total)}</strong></div>
               <button className="primary full" disabled={!total} onClick={submitSale}>Registrar venta</button>
+              </div>}
             </aside>}
           </div>
           {canManageProducts(role) && <details className="form-disclosure"><summary>Agregar producto</summary><form className="product-form" onSubmit={createProduct}>
