@@ -45,6 +45,9 @@ Preparación: Render usa `render.yaml` y `backend-productos/Dockerfile`; Railway
 - Login: validación local, mostrar/ocultar contraseña, foco visible y mensajes accesibles; no contiene credenciales demo reales.
 - Identidad: logo SVG/PNG transparente con “GESTIÓN DE VENTAS MULTIPLATAFORMA”.
 - Riesgo de sesión: el JWT se conserva en `localStorage` por el flujo actual; la producción debe migrarlo a una sesión HTTP-only o almacenamiento reforzado con refresh/expiración si se habilita.
+- Health comercial: la web consulta `/health` de ambos backends cada minuto y permite reintento; muestra conectado, degradado o sin conexión.
+- Navegación: las vistas principales usan rutas hash reales y muestran contenido condicionado por el rol activo.
+- Datos semilla: 200 productos; precios plausibles por categoría y stock independiente de ventas históricas.
 
 ## Verificación registrada
 

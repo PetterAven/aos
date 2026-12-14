@@ -37,16 +37,19 @@
 | WEB-FMT-01 | Formato de moneda y tasa ausente | MXN/USD/EUR y valor vacío | Formato regional; no inventa tasa | Vitest valida helpers | Pasa |
 | WEB-CATALOG-01 | Filtros ampliados del catálogo | Categoría, proveedor y rango de precio | Solo devuelve coincidencias con los filtros | Vitest pasa; 3 casos de catálogo | Pasa |
 | WEB-NAV-01 | Navegación por hash y permisos | Rutas users/assistant/reports con distintos roles | Bloquea vistas administrativas al Consultor y permite reportes | Vitest pasa; 3 casos de navegación | Pasa |
+| WEB-HEALTH-01 | Resumen de salud de ambos backends | Conectado/conectado, conectado/desconectado | Conectado o desconectado según disponibilidad real | Vitest pasa | Pasa |
+| WEB-FMT-02 | Zona horaria y umbral de stock | Venta UTC, stocks 10 y 11 | Fecha es-MX; 10 bajo y 11 alto | Vitest pasa | Pasa |
+| WEB-IA-01 | Limpieza segura de Markdown | Texto con asteriscos y negritas | Sin sintaxis cruda ni asteriscos visibles | Vitest pasa | Pasa |
 
 ## Ejecución real registrada
 
 | Comando | Resultado observado |
 |---|---|
-| `backend-productos: npm test -- --runInBand` | **3 suites, 13 pruebas pasaron** |
-| `backend-ventas: python -m pytest -q` | **17 pasaron**, 11 warnings de deprecación de dependencias |
+| `backend-productos: npm test` | **3 suites, 16 pruebas pasaron** |
+| `backend-ventas: python -m pytest` | **22 pasaron**, 14 warnings de deprecación de dependencias |
 | `backend-ventas: python -m compileall -q app tests scripts` | Pasó |
-| `web: npm test -- --run` | **4 suites, 12 pruebas pasaron** |
-| `web: npm run build` | Pasó; Vite generó `dist/` |
+| `web: npm test` | **5 suites, 16 pruebas pasaron** |
+| `web: npm run build` | Pasó; ningún chunk excedió 500 kB. Mayor chunk: `jspdf.es.min-DL79mY-b.js` 390.51 kB |
 | `mobile: npm run typecheck` | Pasó con `tsc --noEmit` |
 | `mobile: npx expo export --platform android` | Pasó; Metro generó el bundle Android |
 | `GET http://127.0.0.1:3001/health` | HTTP 200; PostgreSQL conectado |

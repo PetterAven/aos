@@ -111,3 +111,26 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Sustituida la identidad visual anterior por la imagen proporcionada por el usuario.
 - El logo se usa en las rutas web públicas y en la carpeta raíz de assets.
 - Validación: web 12 pruebas pasan y build pasa.
+
+## Auditoría comercial frontend 2026-12-14
+
+- Rama de trabajo: `fix/frontend-commercial-qa`.
+- Logo horizontal ampliado en login y versión compacta en topbar/sidebar.
+- Health check real periódico de `/health` para ambos backends, con estados conectado/degradado/sin conexión y reintento manual.
+- Rutas hash convertidas a vistas condicionadas por rol; navegación lateral conserva la vista activa y el enfoque.
+- Respuestas IA se muestran sin sintaxis Markdown cruda.
+- Ventas muestran nombre del vendedor cuando la API lo devuelve o resuelve desde MongoDB; reportes usan nombres visibles.
+- Fechas de venta y reportes normalizadas para presentación en `America/Mexico_City` y formato es-MX.
+- Umbral unificado: stock 0 = agotado; 1-10 = stock bajo; 11 o más = stock alto.
+- El seed usa rangos plausibles por categoría y fija Aguacate kg en `$58.90 MXN`; mantiene los 200 productos.
+- Las dependencias pesadas de PDF/QR se cargan bajo demanda para reducir el bundle inicial.
+- Riesgo documentado de JWT en `localStorage`; no se afirma migración a cookie HTTP-only, que requeriría cambios de despliegue/CORS.
+
+## Validación ejecutada 2026-12-14
+
+- backend-productos: `npm test` — **16 pruebas pasan**.
+- backend-ventas: `python -m pytest` — **22 pruebas pasan**, 14 warnings de deprecación.
+- web: `npm test` — **16 pruebas pasan**; `npm run build` pasa.
+- móvil: `npm run typecheck` pasa.
+- móvil: `npx expo export --platform android` pasa; Android exporta `AppEntry-3e4d05c7d7d2021464516c8c9aedaed8.hbc` de 1.66 MB.
+- Web build: `index-DIl4Reo-.css` 18.03 kB, `index-C0Z47yma.js` 185.81 kB y el mayor chunk PDF `jspdf.es.min-DL79mY-b.js` 390.51 kB. No hay chunk mayor a 500 kB en esta salida.

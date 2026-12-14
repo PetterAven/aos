@@ -4,8 +4,11 @@ export function formatMexicoDate(value, options = {}) {
   if (Number.isNaN(date.getTime())) return "Fecha inválida";
   return new Intl.DateTimeFormat("es-MX", {
     timeZone: "America/Mexico_City",
-    dateStyle: "short",
-    timeStyle: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
     ...options,
   }).format(date);
 }
@@ -24,6 +27,7 @@ export function safeAssistantText(text) {
     .replace(/(^|\n)\s*[*+-]\s+/g, "$1")
     .replace(/(^|\n)\s*\d+[.)]\s+/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*/g, "")
     .replace(/[#_~]/g, "")
     .trim();
 }
