@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,6 +12,13 @@ from app.repositories import public_sale
 from app.security import require_roles
 
 router = APIRouter()
+MEXICO_CITY = ZoneInfo("America/Mexico_City")
+
+
+def _mexico_datetime(value):
+    if hasattr(value, "astimezone"):
+        return value.astimezone(MEXICO_CITY)
+    return value
 
 
 def _date(value: str | None, label: str):
@@ -73,7 +81,7 @@ def _pdf_report(title, sales, logo_path):
         content.append(Image(str(logo_path), width=1.2 * inch, height=0.6 * inch, kind="proportional"))
     content.extend([
         Paragraph(f"Omnimex — {title}", styles["Title"]),
-        Paragraph(f"Generado: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}", styles["Normal"]),
+        Paragraph(f"Generado: {_mexico_datetime(datetime.now(timezone.utc)).strftime('%Y-%m-%d %H:%M America/Mexico_City')}", styles["Normal"]),
         Spacer(1, 12),
     ])
     rows = [["Fecha", "Vendedor", "Productos", "Total", "Estado"]]
@@ -81,8 +89,8 @@ def _pdf_report(title, sales, logo_path):
     for sale in sales:
         lines = ", ".join(f"{line['nombre']} × {line['cantidad']}" for line in sale["items"])
         rows.append([
-            sale["fecha"].strftime("%Y-%m-%d %H:%M") if hasattr(sale["fecha"], "strftime") else str(sale["fecha"]),
-            sale["vendedor_id"][:10],
+            _mexico_datetime(sale["fecha"]).strftime("%Y-%m-%d %H:%M") if hasattr(sale["fecha"], "strftime") else str(sale["fecha"]),
+            sale.get("vendedor_nombre") or "Vendedor no disponible",
             Paragraph(lines, styles["BodyText"]),
             f"${sale['total']:.2f}",
             sale["estado"],
@@ -129,7 +137,7 @@ def _excel_report(title, sales, logo_path):
         sheet.add_image(image, "A1")
     sheet["A4"] = f"Omnimex — {title}"
     sheet["A4"].font = Font(size=16, bold=True, color="153A5B")
-    sheet["A5"] = f"Generado: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"
+    sheet["A5"] = f"Generado: {_mexico_datetime(datetime.now(timezone.utc)).strftime('%Y-%m-%d %H:%M America/Mexico_City')}"
     headers = ["Fecha", "Vendedor", "Producto", "Cantidad", "Precio unitario", "Total", "Estado"]
     for column, heading in enumerate(headers, 1):
         cell = sheet.cell(row=7, column=column, value=heading)
@@ -140,8 +148,8 @@ def _excel_report(title, sales, logo_path):
     grand_total = 0.0
     for sale in sales:
         for item in sale["items"]:
-            sheet.cell(row_index, 1, str(sale["fecha"]))
-            sheet.cell(row_index, 2, sale["vendedor_id"])
+            sheet.cell(row_index, 1, _mexico_datetime(sale["fecha"]).strftime("%Y-%m-%d %H:%M") if hasattr(sale["fecha"], "strftime") else str(sale["fecha"]))
+            sheet.cell(row_index, 2, sale.get("vendedor_nombre") or "Vendedor no disponible")
             sheet.cell(row_index, 3, item["nombre"])
             sheet.cell(row_index, 4, item["cantidad"])
             sheet.cell(row_index, 5, item["precio_unitario"])
@@ -330,20 +338,22 @@ async def _summary_rows(kind, request, sales, products, user, desde, hasta, vend
         return ["Producto", "ID producto", "Unidades vendidas"], rows
     if kind == "sales-by-vendor":
         totals = Counter()
+        names = {}
         for sale in records:
             totals[sale["vendedor_id"]] += sale["total"]
-        rows = [[vendor, round(total, 2)] for vendor, total in totals.most_common()]
+            names[sale["vendedor_id"]] = sale.get("vendedor_nombre") or "Vendedor no disponible"
+        rows = [[names[vendor], round(total, 2)] for vendor, total in totals.most_common()]
         rows.append(["TOTAL", round(sum(totals.values()), 2)])
-        return ["Vendedor ID", "Total vendido"], rows
+        return ["Vendedor", "Total vendido"], rows
     rows = []
     for sale in records:
         for item in sale["items"]:
             rows.append([
-                str(sale["fecha"]), sale["vendedor_id"], item["nombre"], item["cantidad"],
+                str(sale["fecha"]), sale.get("vendedor_nombre") or "Vendedor no disponible", item["nombre"], item["cantidad"],
                 item["precio_unitario"], round(item["precio_unitario"] * item["cantidad"], 2),
             ])
     rows.append(["", "", "TOTAL", "", "", round(sum(sale["total"] for sale in records), 2)])
-    return ["Fecha", "Vendedor ID", "Producto", "Cantidad", "Precio unitario", "Subtotal"], rows
+    return ["Fecha", "Vendedor", "Producto", "Cantidad", "Precio unitario", "Subtotal"], rows
 
 
 @router.get("/overview.pdf")

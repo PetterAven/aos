@@ -1,4 +1,4 @@
-const { categories, suppliers, productSku } = require("../scripts/seed");
+const { categories, suppliers, productSku, suggestSeedPrice } = require("../scripts/seed");
 
 describe("catálogo inicial", () => {
   const products = categories.flatMap((category) => category.products);
@@ -19,6 +19,11 @@ describe("catálogo inicial", () => {
     );
     expect(skus).toHaveLength(200);
     expect(new Set(skus).size).toBe(200);
+  });
+
+  test("genera precios semilla dentro de rangos comerciales plausibles", () => {
+    const prices = Array.from({ length: 200 }, (_, index) => Number(suggestSeedPrice("AB", index + 1)));
+    expect(prices.every((price) => price >= 12 && price <= 72)).toBe(true);
   });
 
   test("incluye artículos reconocibles de cómputo", () => {

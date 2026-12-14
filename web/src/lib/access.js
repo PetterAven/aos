@@ -11,5 +11,11 @@ export function canSeeReports(role) {
 }
 
 export function formatCurrency(amount, currency = "MXN") {
-  return new Intl.NumberFormat("es-MX", { style: "currency", currency }).format(Number(amount) || 0);
+  const numeric = Number(amount);
+  return new Intl.NumberFormat("es-MX", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(numeric) ? numeric : 0);
 }

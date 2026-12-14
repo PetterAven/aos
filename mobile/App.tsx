@@ -25,7 +25,7 @@ type Role = "Administrador" | "Vendedor" | "Consultor";
 type User = { id: string; nombre: string; email: string; role: Role };
 type DashboardTab = "inicio" | "catalogo" | "escanear" | "ventas" | "asistente" | "reportes" | "admin";
 type Product = { id: string; nombre: string; sku: string; precio: number; stock: number; categoria_id: string; proveedor_id: string; categoria?: string };
-type Sale = { id: string; fecha: string; total: number; vendedor_id: string; estado: string; items: { nombre: string; cantidad: number }[] };
+type Sale = { id: string; fecha: string; total: number; vendedor_id: string; vendedor_nombre?: string; estado: string; items: { nombre: string; cantidad: number }[] };
 type Session = { access_token: string; user: User };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -556,7 +556,7 @@ export default function App() {
           <Button title={assistantLoading ? "Consultando…" : "Preguntar"} onPress={ask} disabled={assistantLoading} />
         </View>
       </ScrollView>}
-      {view === "ventas" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Ventas recientes</Text>{sales.map((sale: any) => <View key={sale.id} style={styles.card}><Text style={styles.productName}>{formatPrice(sale.total)} · {sale.estado}</Text><Text style={styles.muted}>{new Date(sale.fecha).toLocaleString()} · Vendedor: {sale.vendedor_nombre || users.find((u: any) => u.id === sale.vendedor_id)?.nombre || sale.vendedor_id}</Text><Text style={styles.muted}>{sale.items.map((item: any) => `${item.nombre} ×${item.cantidad}`).join(", ")}</Text></View>)}</ScrollView>}
+      {view === "ventas" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Ventas recientes</Text>{sales.map((sale: any) => <View key={sale.id} style={styles.card}><Text style={styles.productName}>{formatPrice(sale.total)} · {sale.estado}</Text><Text style={styles.muted}>{new Intl.DateTimeFormat("es-MX", { timeZone: "America/Mexico_City", dateStyle: "short", timeStyle: "short" }).format(new Date(sale.fecha))} · Vendedor: {sale.vendedor_nombre || users.find((u: any) => u.id === sale.vendedor_id)?.nombre || "No disponible"}</Text><Text style={styles.muted}>{sale.items.map((item: any) => `${item.nombre} ×${item.cantidad}`).join(", ")}</Text></View>)}</ScrollView>}
       {view === "reportes" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Reportes PDF y Excel</Text>{["sales", "inventory", "top-products", "sales-by-vendor"].map((kind) => <View key={kind} style={styles.card}><Text style={styles.productName}>{kind}</Text><View style={styles.row}><Button title="PDF" onPress={() => downloadReport("pdf", kind)} /><Button title="Excel" secondary onPress={() => downloadReport("xlsx", kind)} /></View></View>)}</ScrollView>}
       {view === "admin" && role === "Administrador" && <ScrollView contentContainerStyle={styles.content}><Text style={styles.heading}>Administración</Text>
         <View style={styles.card}><Text style={styles.productName}>Usuarios y roles</Text>{(["nombre", "email", "password", "role"] as const).map((key) => <Field key={key} placeholder={key} secureTextEntry={key === "password"} value={userDraft[key]} onChangeText={(value) => setUserDraft({ ...userDraft, [key]: value } as typeof userDraft)} />)}<Button title="Crear usuario" onPress={createUser} />

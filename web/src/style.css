@@ -41,7 +41,9 @@ input:focus, select:focus { outline: 2px solid #b2d8ec; border-color: #3478a6; }
 .field-help { margin: -8px 0 0; color: var(--omni-muted); font-size: 12px; }
 button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 3px solid #4fb6c5; outline-offset: 2px; }
 .login-card small, .muted { color: #718493; }
+.login-card .brand-logo { display: block; width: min(250px, 100%); height: auto; max-height: 190px; margin: 0 auto 12px; }
 .brand-logo { object-fit: contain; width: 42px; height: 42px; }
+.brand-logo--compact { width: 48px; height: 48px; }
 .brand-mark { display: grid; place-items: center; border-radius: 12px; width: 42px; height: 42px; background: #e2eff7; color: #153a5b; font: 800 24px Manrope; }
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: 232px minmax(0, 1fr); background: var(--omni-bg); }
 .app-workspace { min-width: 0; }
@@ -59,6 +61,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .topbar-status { display: flex; align-items: center; gap: 8px; }
 .connection-status { display: inline-flex; align-items: center; gap: 6px; color: var(--omni-muted); font-size: 12px; font-weight: 700; }
 .connection-status i { width: 8px; height: 8px; border-radius: 50%; background: #27a96b; box-shadow: 0 0 0 3px #dff3e8; }
+.connection-status { border: 0; background: transparent; min-height: 44px; padding: 6px 8px; }
+.connection-status.connected i { background: #27a96b; box-shadow: 0 0 0 3px #dff3e8; }
+.connection-status.degraded i { background: #c18124; box-shadow: 0 0 0 3px #fff1d8; }
+.connection-status.disconnected i { background: #c43e3e; box-shadow: 0 0 0 3px #ffe1df; }
 .brand, .profile { display: flex; align-items: center; gap: 12px; }
 .brand div { display: grid; gap: 2px; }
 .brand strong { font: 800 17px Manrope; }
@@ -124,7 +130,9 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .weather-reading span { font-weight: 700; }
 .weather-reading small, .weather-reading em { color: #718493; font-size: 11px; font-style: normal; }
 .weather-reading em { color: #9c5e08; }
-.weather-icon { font-size: 38px; }
+.weather-icon { font-size: 38px; flex: 0 0 44px; text-align: center; line-height: 44px; }
+.weather-reading { min-width: 0; }
+.weather-reading > div { min-width: 0; overflow-wrap: anywhere; }
 .assistant-answer { background: #eef6fa; border-left: 3px solid #3481aa; padding: 13px 15px; border-radius: 0 8px 8px 0; line-height: 1.6; }
 .forecast-list { display: grid; gap: 12px; }
 .forecast-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 12px; align-items: center; border-bottom: 1px solid #edf2f5; padding: 10px 0; }
@@ -148,6 +156,9 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .chat-bubble.error { background: #fff0ef; border-left: 3px solid #9f3232; color: #9f3232; }
 .chat-bubble strong { font-size: 11px; color: #50687a; text-transform: uppercase; letter-spacing: .05em; }
 .chat-bubble p { margin: 0; line-height: 1.5; color: #172d40; }
+.assistant-answer { line-height: 1.55; }
+.assistant-answer p { margin: 0 0 8px; }
+.assistant-answer p:last-child { margin-bottom: 0; }
 
 @media (min-width: 761px) and (max-width: 1050px) {
   .catalog-layout { grid-template-columns: minmax(0, 1fr) 280px; }
@@ -162,7 +173,9 @@ td { padding: 12px; border-bottom: 1px solid #eff3f6; }
 .collapse-heading + * { padding: 0 22px 22px; }
 .collapse-heading .arrow { font-size: 26px; color: #3481aa; transition: transform .15s ease; }
 .collapse-heading .arrow.open { transform: rotate(180deg); }
-.catalog-toolbar { display: grid; grid-template-columns: minmax(180px,1.4fr) repeat(4, minmax(130px,.7fr)) auto; gap: 8px; align-items: end; margin-bottom: 14px; }
+.catalog-toolbar { display: grid; grid-template-columns: minmax(180px,1.4fr) repeat(4, minmax(150px,.7fr)) auto; gap: 8px; align-items: end; margin-bottom: 14px; }
+.catalog-toolbar select { width: 100%; min-width: 150px; text-overflow: ellipsis; }
+.catalog-toolbar input { width: 100%; }
 .catalog-toolbar .search-row { margin: 0; }
 .catalog-toolbar .search-row input { width: 100%; }
 .view-toggle { display: flex; gap: 5px; }

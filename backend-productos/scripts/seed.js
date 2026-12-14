@@ -41,6 +41,20 @@ function productSku(categoryCode, itemIndex) {
   return `OMX-${categoryCode}-${String(itemIndex + 1).padStart(3, "0")}`;
 }
 
+function suggestSeedPrice(categoryCode, index) {
+  const ranges = {
+    FR: [18, 75], VE: [12, 58], LA: [18, 95], CA: [45, 220],
+    AB: [12, 72], BE: [12, 55], PA: [8, 48], BO: [12, 65],
+    EN: [14, 70], LI: [18, 95], HI: [14, 120], CO: [35, 180],
+    COA: [18, 130], DE: [22, 110], MA: [30, 280], BB: [25, 450],
+    PAE: [10, 850], DEU: [10, 85], DU: [8, 55], FA: [15, 180],
+  };
+  const [minimum, maximum] = ranges[categoryCode] || [15, 100];
+  const cents = ((index * 37.73) % 100) / 100;
+  const value = minimum + ((index * 13.27) % (maximum - minimum + 1)) + cents;
+  return Math.max(minimum, Math.min(maximum, value)).toFixed(2);
+}
+
 async function seed() {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL es obligatorio para cargar el seed.");
   const pool = new Pool({
@@ -77,7 +91,7 @@ async function seed() {
         index += 1;
         const name = category.products[itemIndex].replace(/\s{2,}/g, " ");
         const sku = productSku(category.code, itemIndex);
-        const price = (2.5 + ((index * 17.39) % 498)).toFixed(2);
+        const price = name === "Aguacate kg" ? "58.90" : suggestSeedPrice(category.code, index);
         const stock = ((index * 29) % 150) + 1;
         await client.query(
             `INSERT INTO productos (nombre, sku, precio, stock, categoria_id, proveedor_id)
@@ -108,4 +122,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { categories, suppliers, productSku };
+module.exports = { categories, suppliers, productSku, suggestSeedPrice };
