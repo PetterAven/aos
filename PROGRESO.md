@@ -66,3 +66,9 @@ Commits previos: `114e8ec` (F1), `2886ab1` (F2), `813cd40` (F3–F6 agrupadas).
 - Agregado timeout de 25 segundos a las solicitudes HTTP móviles, con mensaje explícito al abortarse.
 - Alineados `expo-camera` y `expo-location` con Expo SDK 52 (`~16.0.18` y `~18.0.10`).
 - Validación final: backend-productos 15 pruebas pasan; backend-ventas 21 pruebas pasan; web 6 pruebas pasan y build pasa; móvil typecheck y export Android pasan.
+
+## Corrección del asistente IA 2026-12-13
+
+- Las ventas cruzadas del asistente se resuelven ahora contra el catálogo completo por `producto_id` o nombre.
+- Los productos sugeridos se incorporan al contexto aunque estén fuera de los diez resultados más relevantes de la pregunta, con precio y stock reales.
+- Los productos históricos que ya no existen se omiten del contexto y de las recomendaciones.

@@ -31,11 +31,83 @@ class FakeSales:
         return []
 
 
-def _client():
+def _client(sales=None):
     app = create_app(settings=TEST_SETTINGS, products_client=FakeProducts())
-    app.state.sale_repository = FakeSales()
+    app.state.sale_repository = sales or FakeSales()
     token = create_access_token(str(ObjectId()), "Vendedor", TEST_SETTINGS)
     return TestClient(app), {"Authorization": f"Bearer {token}"}
+
+
+def test_assistant_resolves_cross_sale_from_full_catalog(monkeypatch):
+    observed = {}
+
+    catalog = [{
+        "id": f"producto-{index}",
+        "nombre": f"Producto {index}",
+        "sku": f"SKU-{index}",
+        "precio": 10 + index,
+        "stock": 20 + index,
+    } for index in range(1, 12)]
+    catalog.append({
+        "id": "aceite-real-id",
+        "nombre": "Aceite vegetal 850 ml",
+        "sku": "OMX-ACEITE-850",
+        "precio": 54.50,
+        "stock": 7,
+    })
+
+    class FullCatalogProducts:
+        async def list_products(self, user_token, *, limit):
+            return catalog
+
+    class CrossSaleHistory:
+        async def list(self, filters, limit):
+            return [
+                {
+                    "items": [
+                        {"producto_id": "producto-1", "nombre": "Producto 1"},
+                        {"producto_id": "aceite-id-historico", "nombre": "Aceite vegetal 850 ml"},
+                        {"producto_id": "eliminado-id", "nombre": "Producto eliminado"},
+                    ]
+                }
+            ]
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, url, *, headers, json=None, **kwargs):
+            observed["body"] = json
+            return httpx.Response(
+                200,
+                json={"choices": [{"message": {"content": "Puedes vender aceite vegetal con el producto comprado."}}]},
+                request=httpx.Request("POST", url),
+            )
+
+    monkeypatch.setattr("app.routes.forecast.httpx.AsyncClient", FakeAsyncClient)
+    app = create_app(settings=TEST_SETTINGS, products_client=FullCatalogProducts())
+    app.state.sale_repository = CrossSaleHistory()
+    token = create_access_token(str(ObjectId()), "Vendedor", TEST_SETTINGS)
+    client = TestClient(app)
+    response = client.post(
+        "/api/ai/assistant",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "¿qué tienes del producto 1?"},
+    )
+
+    assert response.status_code == 200
+    prompt = observed["body"]["messages"][1]["content"]
+    assert "Aceite vegetal 850 ml" in prompt
+    assert "54.5" in prompt
+    assert "stock" in prompt
+    assert "7" in prompt
+    assert "Producto eliminado" not in prompt
 
 
 def test_assistant_uses_groq_primary(monkeypatch):

@@ -1,5 +1,6 @@
 import logging
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -30,6 +31,12 @@ def _provider_error_message(response: httpx.Response) -> str:
     return message.strip()[:300] if isinstance(message, str) and message.strip() else "respuesta de error sin detalle"
 
 
+def _normalize_product_name(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value or "")
+    normalized = "".join(character for character in normalized if not unicodedata.combining(character))
+    return " ".join(normalized.casefold().split())
+
+
 @router.post("/assistant")
 async def assistant(
     payload: ChatRequest,
@@ -47,16 +54,41 @@ async def assistant(
         logger.exception("No se pudo preparar el contexto del asistente.")
         raise HTTPException(status_code=502, detail="No se pudo consultar el contexto de productos y ventas.") from exc
 
+    catalog_by_id = {str(item["id"]): item for item in catalog}
+    catalog_by_name = {_normalize_product_name(item["nombre"]): item for item in catalog}
+
+    def resolve_catalog_product(product_id: str | None, name: str | None = None):
+        if product_id is not None:
+            resolved = catalog_by_id.get(str(product_id))
+            if resolved is not None:
+                return resolved
+        if name:
+            return catalog_by_name.get(_normalize_product_name(name))
+        return None
+
     cross_sales: Counter[tuple[str, str]] = Counter()
-    product_names = {str(item["id"]): item["nombre"] for item in catalog}
     for sale in history:
-        ids = sorted({str(item["producto_id"]) for item in sale.get("items", [])})
-        for index, first in enumerate(ids):
-            for second in ids[index + 1:]:
-                cross_sales[(first, second)] += 1
+        resolved_items = []
+        seen_ids = set()
+        for item in sale.get("items", []):
+            resolved = resolve_catalog_product(
+                str(item["producto_id"]) if item.get("producto_id") is not None else None,
+                item.get("nombre"),
+            )
+            if resolved is not None:
+                resolved_id = str(resolved["id"])
+                if resolved_id not in seen_ids:
+                    seen_ids.add(resolved_id)
+                    resolved_items.append(resolved)
+        for index, first in enumerate(resolved_items):
+            for second in resolved_items[index + 1:]:
+                cross_sales[(str(first["id"]), str(second["id"]))] += 1
     recommendations = [
         {
-            "productos": [product_names.get(first, first), product_names.get(second, second)],
+            "productos": [
+                catalog_by_id[first]["nombre"],
+                catalog_by_id[second]["nombre"],
+            ],
             "ventas_juntas": count,
         }
         for (first, second), count in cross_sales.most_common(8)
@@ -73,9 +105,17 @@ async def assistant(
             matches.append((relevance, item))
     matches.sort(key=lambda match: (-match[0], match[1]["nombre"].casefold()))
     selected_products = [item for _, item in matches[:10]] or catalog[:10]
+    context_product_ids = {str(item["id"]) for item in selected_products}
+    for (first, second), _count in cross_sales.most_common(8):
+        for product_id in (first, second):
+            if product_id not in context_product_ids:
+                selected_products.append(catalog_by_id[product_id])
+                context_product_ids.add(product_id)
+
     context = {
         "catalogo": [
             {
+                "producto_id": item["id"],
                 "nombre": item["nombre"],
                 "precio": item["precio"],
                 "stock": item["stock"],
